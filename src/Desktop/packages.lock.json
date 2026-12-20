@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "Acornima": {
+        "type": "Transitive",
+        "resolved": "1.9.1",
+        "contentHash": "8dzVWz1AMyCaHq1DRU+qjNGd6jZyc4BgUBhl0qqdG0y+C02f2JASQaobF+O6A9vrW2QZL5Kx2q6V/KP3Q2LU+A=="
+      },
+      "Jint": {
+        "type": "Transitive",
+        "resolved": "4.18.2",
+        "contentHash": "ApG1uckFhwSYlVzIH0zjew6tR6qtk2eYkqkQ4iVksKakDzhTzydnPs3ai/3/Fit3o7keZtW7BIGjNJGzkQYM3Q==",
+        "dependencies": {
+          "Acornima": "1.9.1"
+        }
+      },
+      "core": {
+        "type": "Project"
+      },
+      "runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Core": "[0.1.0, )",
+          "Jint": "[4.18.2, )"
+        }
+      }
+    }
+  }
+}

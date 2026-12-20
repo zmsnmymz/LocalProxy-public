@@ -1,0 +1,119 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Win32.SafeHandles;
+
+namespace DshProxy.Runtime;
+
+public sealed record Request(string Method, string RequestId, int? Version=null, string? Action=null,
+    string? Group=null,string? Node=null,string? Domain=null,string? Kind=null,string? Plan=null,
+    string? Operation=null,int? Revision=null,string? Batch=null,int Protocol=1,string? Other=null,
+    string? Family=null,string? Sample=null,string? Path=null)
+{
+    public static readonly JsonSerializerOptions Format=new(JsonSerializerDefaults.Web) {
+        AllowDuplicateProperties=false, UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive=false, RespectNullableAnnotations=true, MaxDepth=8,
+        NumberHandling=JsonNumberHandling.Strict
+    };
+    public static string Json(object value)=>JsonSerializer.Serialize(value,Format);
+    public static string Id()=>Guid.NewGuid().ToString("N");
+    public static bool IsId(string? value)=>value!=null&&value.Length is >0 and <=48&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
+    public static string Reply(Request q,string code,object? data=null,string? instance=null,int version=0,int generation=0,string evidence="local",bool ok=true)
+        => Json(new{protocol=1,product="0.12.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
+            observedAt=DateTimeOffset.UtcNow,evidence,ok,code,data});
+    public static string Fail(Request q,string code)=>Reply(q,code,ok:false);
+}
+public sealed record Caller(string Channel,int Pid,long Started);
+
+[SupportedOSPlatform("windows")]
+public static class LocalBus
+{
+    [DllImport("kernel32.dll")] static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out int pid);
+    [DllImport("kernel32.dll")] static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe,out int pid);
+    static readonly UTF8Encoding Utf=new(false,true);
+    static readonly int DesktopSession=Process.GetCurrentProcess().SessionId;
+    const PipeOptions Options=PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+    static string Name(bool lab){
+        using var user=WindowsIdentity.GetCurrent();
+        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v12-test/"+AppContext.BaseDirectory.ToUpperInvariant() :"/v12-personal");
+        return "DshProxy.V2.1."+Convert.ToHexString(SHA256.HashData(Utf.GetBytes(key)))[..28];
+    }
+    static Caller Identify(int pid,bool server){
+        using var p=Process.GetProcessById(pid);
+        var exe=p.MainModule?.FileName??"";
+        if(p.HasExited||p.SessionId!=DesktopSession||
+           !string.Equals(Path.GetDirectoryName(exe),Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException();
+        string role=Path.GetFileName(exe) switch {
+            "DshProxy.exe" when server=>"desktop","DshProxy.Cli.exe" when !server=>"cli",
+            "DshProxy.Mcp.exe" when !server=>"mcp", _=>throw new UnauthorizedAccessException()
+        };
+        return new(role,pid,p.StartTime.ToFileTimeUtc());
+    }
+    static async Task Write(Stream stream,string value,CancellationToken ct){
+        var b=Utf.GetBytes(value);
+        if(b.Length>65536)throw new InvalidDataException();
+        await stream.WriteAsync(BitConverter.GetBytes(b.Length),ct);
+        await stream.WriteAsync(b,ct);
+    }
+    static async Task<string> Read(Stream stream,int max,CancellationToken ct){
+        var size=new byte[4];await stream.ReadExactlyAsync(size,ct);
+        int n=BitConverter.ToInt32(size);
+        if(n<2||n>max)throw new InvalidDataException();
+        var b=new byte[n];await stream.ReadExactlyAsync(b,ct);
+        return Utf.GetString(b);
+    }
+    public static async Task<string> Call(Request q,bool lab){
+        using var pipe=new NamedPipeClientStream(".",Name(lab),PipeDirection.InOut,Options,TokenImpersonationLevel.Identification);
+        using var time=new CancellationTokenSource(q.Method=="probe"?72000:35000);
+        try{
+            await pipe.ConnectAsync(850,time.Token);
+            if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out int pid))throw new UnauthorizedAccessException();
+            var peer=Identify(pid,true);
+            await Write(pipe,Request.Json(q),time.Token);
+            var json=await Read(pipe,65536,time.Token);
+            using var doc=JsonDocument.Parse(json);
+            if(doc.RootElement.GetProperty("protocol").GetInt32()!=1||doc.RootElement.GetProperty("requestId").GetString()!=q.RequestId||peer!=Identify(pid,true))
+                throw new UnauthorizedAccessException();
+            return json;
+        }catch(TimeoutException){return Request.Fail(q,"not_running");}
+        catch(UnauthorizedAccessException){return Request.Fail(q,"identity_denied");}
+        catch{return Request.Fail(q,"result_unknown");}
+    }
+    public static async Task Listen(bool lab,Func<Request,Caller,Task<string>> dispatch,CancellationToken ct){
+        var pending=new List<Task>();
+        try{
+            while(!ct.IsCancellationRequested){
+                pending.RemoveAll(t=>t.IsCompleted);
+                if(pending.Count>=7){await Task.WhenAny(pending);continue;}
+                var pipe=new NamedPipeServerStream(Name(lab),PipeDirection.InOut,8,PipeTransmissionMode.Byte,Options,4096,4096);
+                try{await pipe.WaitForConnectionAsync(ct);}
+                catch{pipe.Dispose();throw;}
+                pending.Add(Serve(pipe));
+            }
+        }catch(OperationCanceledException)when(ct.IsCancellationRequested){}
+        finally{await Task.WhenAll(pending);}
+        async Task Serve(NamedPipeServerStream pipe){
+            using(pipe)using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                try{
+                    deadline.CancelAfter(2800);
+                    if(!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out int pid))return;
+                    var caller=Identify(pid,false);
+                    var q=JsonSerializer.Deserialize<Request>(await Read(pipe,8192,deadline.Token),Request.Format);
+                    if(q==null||q.Method==null||q.Protocol!=1||!Request.IsId(q.RequestId)||caller!=Identify(pid,false))return;
+                    // Once accepted the desktop finishes independently of the life of the requesting process.
+                    deadline.CancelAfter(Timeout.Infinite);
+                    var result=await dispatch(q,caller);
+                    deadline.CancelAfter(2200);
+                    await Write(pipe,result,deadline.Token);
+                }catch{ /* A disconnected or malformed client cannot tear down the listener. */ }
+            }
+        }
+    }
+}

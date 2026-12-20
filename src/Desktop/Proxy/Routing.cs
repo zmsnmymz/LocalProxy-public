@@ -1,0 +1,38 @@
+using DshProxy.Core;
+using System.IO;
+using System.Collections.Concurrent;
+namespace DshProxy.Desktop.Proxy;
+
+internal sealed record Routing(ExplicitPolicy Policy,int[] Dedicated,int Ai,int Port,Block[] Blocks,Dictionary<string,int>? Ports){
+    internal string Map(string name)=>Ports==null?name+":443":"127.0.0.1:"+Ports[name];
+}
+internal sealed class Meter
+{
+    readonly ConcurrentDictionary<int,(int Node,bool Dedicated,int Peer)> flows=new();
+    int counter,failures,generalConnects;
+    long up,down;
+    readonly DateTimeOffset start=DateTimeOffset.UtcNow;
+    string? last;
+    internal int[] AuthenticatedPeers()=>flows.Values.Where(x=>x.Peer>0).Select(x=>x.Peer).ToArray();
+    public int Begin(int n,bool ai,bool checking,int peer=0){
+        int id=Interlocked.Increment(ref counter);
+        if(!ai&&!checking)Interlocked.Increment(ref generalConnects);
+        flows[id]=(n,ai,checking?0:peer);return id;
+    }
+    public void End(int id)=>flows.TryRemove(id,out _);
+    public void Error(string kind){Interlocked.Increment(ref failures);Volatile.Write(ref last,kind);}
+    public async Task Pump(Stream input,Stream output,bool outgoing,CancellationToken ct){
+        var b=new byte[32768];int size;
+        while((size=await input.ReadAsync(b,ct))>0){
+            await output.WriteAsync(b.AsMemory(0,size),ct);
+            if(outgoing)Interlocked.Add(ref up,size);else Interlocked.Add(ref down,size);
+        }
+    }
+    public object Snapshot(Func<int,string?> id,int g,int ai){
+        var copy=flows.Values.ToArray();
+        return new{from=start,to=DateTimeOffset.UtcNow,scope="v2_connect_payload",upload=Interlocked.Read(ref up),
+            download=Interlocked.Read(ref down),generalConnects=Volatile.Read(ref generalConnects),active=copy.Length,errors=failures,lastError=last,
+            groups=copy.GroupBy(x=>(x.Node,x.Dedicated)).Select(t=>new{node=id(t.Key.Node),dedicated=t.Key.Dedicated,count=t.Count(),
+                previous=t.Key.Node!=(t.Key.Dedicated?ai:g)}).ToArray()};
+    }
+}

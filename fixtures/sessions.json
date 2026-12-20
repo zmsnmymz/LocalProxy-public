@@ -1,0 +1,85 @@
+[
+  {
+    "at": 0,
+    "state": "Off"
+  },
+  {
+    "at": 1,
+    "state": "Open"
+  },
+  {
+    "at": 2,
+    "state": "Starting"
+  },
+  {
+    "at": 3,
+    "state": "Active",
+    "game": "WT",
+    "node": "a",
+    "gen": 1,
+    "verified": true,
+    "correlated": true,
+    "relays": [
+      "203.0.113.1:4500"
+    ]
+  },
+  {
+    "at": 4,
+    "state": "Switching",
+    "game": "WT",
+    "node": "b",
+    "gen": 1
+  },
+  {
+    "at": 5,
+    "state": "Active",
+    "game": "WT",
+    "node": "b",
+    "gen": 1,
+    "verified": true,
+    "correlated": true,
+    "relays": [
+      "203.0.113.2:4500"
+    ]
+  },
+  {
+    "at": 6,
+    "state": "Active",
+    "game": "MD",
+    "node": "c",
+    "gen": 1,
+    "verified": true,
+    "correlated": true,
+    "relays": [
+      "203.0.113.3:4600"
+    ]
+  },
+  {
+    "at": 7,
+    "state": "Active",
+    "game": "MD",
+    "node": "c",
+    "gen": 1,
+    "verified": false,
+    "correlated": true,
+    "relays": [
+      "203.0.113.3:4600"
+    ]
+  },
+  {
+    "at": 8,
+    "state": "Stopped"
+  },
+  {
+    "at": 9,
+    "state": "Exited"
+  },
+  {
+    "at": 10,
+    "state": "Recovering"
+  },
+  {
+    "at": 11,
+    "state": "Open"
+  }
+]

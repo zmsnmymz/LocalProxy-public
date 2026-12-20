@@ -1,0 +1,27 @@
+# LocalProxy 0.12.0 审阅指南
+
+先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
+
+## 从哪儿读起
+
+| 想弄清的问题 | 建议阅读顺序 |
+| --- | --- |
+| 桌面上的连接按钮做了什么 | [PersonalPage](src/Desktop/PersonalPage.cs) → [Operations](src/Desktop/Proxy/Operations.cs) → [Connection](src/Desktop/Proxy/Connection.cs) |
+| CLI 和 MCP 如何访问桌面会话 | [Manage](src/Cli/Manage.cs) · [McpCodec](src/Cli/McpCodec.cs) · [LocalBus](src/Runtime/LocalBus.cs) · [Coordinator](src/Desktop/Proxy/Coordinator.cs) |
+| 应用发起连接后如何决定去向 | [EntryGate](src/Desktop/Proxy/EntryGate.cs) → [ExplicitRequest](src/Core/ExplicitRequest.cs) · [ExplicitPolicy](src/Core/ExplicitPolicy.cs) → [Routing](src/Desktop/Proxy/Routing.cs) |
+| 如何读入和保存节点 | [NodeFile](src/Core/NodeFile.cs) · [PersonalNode](src/Core/PersonalNode.cs) · [LocalStore](src/Runtime/LocalStore.cs) |
+| 游戏页能证明什么 | [Coexistence](src/Desktop/Proxy/Coexistence.cs) · [GameSocketTable](src/Runtime/GameSocketTable.cs) · [GamePanel](src/Desktop/GamePanel.cs) |
+| 怎样复核离线行为 | [Specs](tests/Specs) · [样例数据](fixtures) · [编译与测试](README.md) |
+
+## 容易混淆的行为
+
+- 重建入口会签发新的会话密码，即使端口没变，原应用也可能需要更新认证。切换节点与断开重连要分开验证。
+- 普通组故障时，只有专用线路仍可独立验证且共享状态可靠，专用组才可能继续工作。目标站验证成功也只说明该目标当时可达。
+- 规则预览、实验回放与实际代理入口分开实现。看到进程或套接字只能证明相应的观测事实。真实游戏动态放行保持关闭。
+- [PoolLab](src/PoolLab) 是合成实验。常规复核可以只构建解决方案、运行 Specs，无需导入真实资料、修改系统代理、启动桌面会话或登记 MCP。
+
+## 快照范围
+
+保留解决方案引用的五个源码项目、一个测试项目和依赖锁文件。源码和 Specs 与交付源码包逐文件一致。公开版对 [policy.json](fixtures/policy.json) 中的 `SPECIAL`、`CONTENT` 两组做了示例化，并同步更新 [explicit.csv](fixtures/explicit.csv)。规则数量、优先级与动作保持原样。不要用示例域名推断私人环境的实际分流。
+
+快照不包含历史版本复验工具、旧测试基线、打包与维护脚本或私有环境说明。若反馈问题，请写明提交号、文件与行号、预期行为、实际行为和验证条件，并区分代码推断与实测结果。请勿提供真实凭据、节点或个人日志。
