@@ -48,6 +48,7 @@ public partial class Shell
         e.Cancel=true;
         if(leaving)return;
         leaving=true;
+        link.RevokeStandard();
         await StopSession();
         while(manager.Busy)await Task.Delay(20);
         await Dispatcher.InvokeAsync(()=>Close(),System.Windows.Threading.DispatcherPriority.Background);
@@ -86,22 +87,42 @@ public partial class Shell
         if(link.Message.Length>0&&!link.Busy)Card("连接提示",link.Message);
         if(interrupted)Card("上次可能没有正常结束","未恢复任何连接。请取消试用应用中的旧代理地址。无法确认归属的旧目录已保留，详见离线恢复说明。");
         if(link.Active && link.Gateway is {} gate && (gate.Open||gate.AiOpen)){
-            var app=Card("给一个应用使用",$"HTTP 代理  ·  {gate.Address}      用户名  v2\n适用于支持代理认证的 HTTPS 应用。断开后请在应用中取消此设置。"+(!manager.Lab&&!synthetic&&manager.Attached?"\n也可把 HTTPS 清单 .txt 拖到这里，由 Windows curl 按规则分流。":""));
+            var app=Card("给一个应用使用",$"HTTP 代理  ·  {gate.Address}      用户名  v2\n普通 HTTP 代理无法验证入口身份。请先清除应用里的代理或关闭该应用，再断开、换端口或退出。"+(!manager.Lab&&!synthetic&&manager.Attached?"\n也可把 HTTPS 清单 .txt 拖到这里，由 Windows curl 按规则分流。":""));
             if(!manager.Lab&&!synthetic&&manager.Attached)AllowCurlList(app);
             Add(app,"复制代理地址",()=>{try{Clipboard.SetText(gate.Address);Footer.Text="已复制地址，未包含密码。";}catch{Footer.Text="复制失败，请手动填写上面的地址。";}});
             Add(app,manager.Port!=0&&manager.Records.Any(n=>n.Remember)?"查看应用密码":"查看本次密码",()=>ShowPassword(gate));
             if(!manager.Lab&&!synthetic&&manager.Attached){
                 if(gate.Standard is {} permission){
-                    Add(app,"查看自动分流密码",()=>ShowPassword(gate,permission));
-                    Add(app,"撤销自动分流",()=>{link.RevokeStandard();PaintPage();});
-                }else Add(app,"为一个应用开启自动分流",()=>OpenStandard(gate));
+                    bool tls=permission.Identity!=null;
+                    var permissionCard=Card(tls?"已开启 HTTPS 代理":"已开启普通 HTTP 自动分流",
+                        (tls?$"https://127.0.0.1:{gate.Port}  ·  用户名 {permission.User}\n仅支持单独信任入口证书并固定公钥的应用。桌面重开后，需更新证书、公钥和密码。":
+                        "用户名 v2-auto  ·  重开桌面或应用后，需重新授权并更新密码。")+
+                        (permission.Persistent?"\n保留本次桌面和应用时，可用原设置重新连接相同的固定端口。":"\n本次断开后授权即失效。"));
+                    if(permission.Identity is {} identity){
+                        Add(permissionCard,"保存公开证书",()=>ExportIdentity(gate,identity));
+                        Add(permissionCard,"复制公钥摘要",()=>{
+                            if(gate.Standard?.Identity!=identity)return;
+                            try{Clipboard.SetText(identity.Pin);Footer.Text="仅复制了公钥摘要，请在应用中单独固定。";}
+                            catch{Footer.Text="未能复制公钥摘要，请重试。";}
+                        });
+                    }
+                    Add(permissionCard,"查看自动分流密码",()=>ShowPassword(gate,permission));
+                    Add(permissionCard,"撤销自动分流",()=>{link.RevokeStandard();PaintPage();});
+                }else{
+                    Add(app,"开启 HTTPS 自动分流",()=>OpenStandard(gate,true));
+                    Add(app,"普通 HTTP 自动分流",()=>OpenStandard(gate,false));
+                }
+                if(index==0){
+                    Add(app,"收至托盘继续运行",()=>{if(tray!=null)Hide();});
+                    Add(app,"立即断开并退出",()=>Close());
+                }
             }
             if(!synthetic&&gate.Open)Add(app,"验证目标",()=>Confirm(link.Ready)).ToolTip="确认后仅访问 example.com";
             if(index==1)Add(app,"断开",async ()=>await StopSession());
             if(index==0)Card("切换只影响新连接","旧连接可能继续走原来的线路。验证需要你确认，目标可达也无法独立证明公网出口。\n没有就绪的 AI 专用组时，受保护目标会被拒绝。");
         }
         if(!link.Active&&link.Standard!=null&&!manager.Lab&&!synthetic){
-            var paused=Card("自动分流已暂停","本次桌面会话内，原应用在相同的固定端口重新连接后可以继续使用。");
+            var paused=Card("自动分流已暂停","桌面和应用未退出时，可重新连接相同的固定端口。普通 HTTP 代理请先清除应用设置。退出桌面后需重新授权。");
             Add(paused,"撤销自动分流",()=>{link.RevokeStandard();PaintPage();});
         }
         if(index==1 || !link.Active){
@@ -144,19 +165,27 @@ public partial class Shell
         catch{setup="未能安装。请核对独立副本的版本与摘要，确认便携目录可写，原有文件不会被覆盖。";}
         PaintPage();
     }
-    void OpenStandard(EntryGate gate){
+    void ExportIdentity(EntryGate gate,ProxyIdentity identity){
+        var save=new Microsoft.Win32.SaveFileDialog{Title="仅给这个应用使用，不要安装到系统",
+            FileName="LocalProxy-entry.pem",DefaultExt=".pem",Filter="公开证书|*.pem",AddToRecent=false};
+        if(save.ShowDialog(this)!=true||gate!=link.Gateway||gate.Standard?.Identity!=identity)return;
+        try{identity.WritePublic(save.FileName);Footer.Text="已保存公开证书。请在应用内指定并固定公钥，不要安装到系统。";}
+        catch{Footer.Text="未保存。请选择本机上的新文件名，不会覆盖已有文件。";}
+    }
+    void OpenStandard(EntryGate gate,bool secure){
         if(manager.Lab||!manager.Attached||manager.Busy||manager.Editing||!manager.CanManage()||gate!=link.Gateway)return;
-        if(MessageBox.Show(this,"在一个支持认证代理的应用里填此地址、用户名 v2-auto 与单独密码。\n原生规则将由本机代理代连。加速器和游戏请继续保持原路。\n仅绑定首次认证的进程，重启应用或退出桌面后需重新授权。是否开启？",
+        string setupText=secure?"只在支持 HTTPS 代理的应用中使用。先为该代理单独指定公开证书并固定公钥，确保失败时不回退。切勿安装到系统。\n确认后使用下方 HTTPS 地址和用户名 v2-secure。":"普通 HTTP 无法核实入口身份。请先清除代理或关闭应用，再断开或退出。用户名 v2-auto。";
+        if(MessageBox.Show(this,setupText+"\n原生规则由本机代理代连。仅绑定首次认证的进程。重开应用或退出桌面后需重新授权。是否开启？",
             "应用自动分流",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         try{
             if(manager.Busy||manager.Editing||!manager.CanManage()||gate!=link.Gateway||manager.Store?.Blocked!=false)return;
-            var grant=link.PermitStandard();PaintPage();ShowPassword(gate,grant);
+            var grant=link.PermitStandard(secure);PaintPage();if(!secure)ShowPassword(gate,grant);
         }catch{Footer.Text="未开启自动分流。请确认会话正常并重试。";}
     }
     void ShowPassword(EntryGate gate,StandardGrant? grant=null){
         if((!gate.Open&&!gate.AiOpen)||gate!=link.Gateway)return;
         var pane=new StackPanel{Margin=new Thickness(22)};
-        var dialog=new Window{Owner=this,Title=grant==null?"应用代理密码":"单应用自动分流 · 用户名 v2-auto",Width=475,Height=203,Background=(Brush)FindResource("Panel"),Content=pane,
+        var dialog=new Window{Owner=this,Title=grant==null?"应用代理密码":"单应用自动分流 · 用户名 "+grant.User,Width=475,Height=203,Background=(Brush)FindResource("Panel"),Content=pane,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
         var text=new TextBlock{FontFamily=new FontFamily("Consolas"),FontSize=16,Margin=new Thickness(0,18,0,16)};
         pane.Children.Add(new TextBlock{Text="按住下方按钮查看，松开隐藏。请勿分享或截图。"});

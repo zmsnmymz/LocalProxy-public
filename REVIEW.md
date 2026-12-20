@@ -1,4 +1,4 @@
-# LocalProxy 0.17.0 审阅指南
+# LocalProxy 0.18.0 审阅指南
 
 先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
 
@@ -20,6 +20,7 @@
 - 0.15.0 · [清单规则](src/Core/CurlBatchPolicy.cs) · [批次执行](src/Desktop/Proxy/CurlBatch.cs) · [拖放入口](src/Desktop/CurlDrop.cs)
 - 0.16.0 · [会话客户端](src/Runtime/SessionClient.cs) · [地址处理](src/Core/SessionAddress.cs) · [PowerShell 接入模块](scripts/LocalProxy.psm1)。模块需要与同版本的 Core.dll、Runtime.dll 放在同一目录。
 - 0.17.0 · [标准入口](src/Desktop/Proxy/StandardGate.cs) · [单进程授权](src/Desktop/Proxy/StandardGrant.cs) · [分流测试](tests/Specs/StandardPolicyTests.cs)。目标已经收到的请求无法靠撤销追回。普通 HTTP 代理客户端无法据旧地址确认当前监听者的身份。
+- 0.18.0 · [代理身份](src/Desktop/Proxy/ProxyIdentity.cs) · [客户端提示](src/Core/EntryCare.cs) · [状态测试](tests/Specs/EntryCareTests.cs)。客户端需验证独立证书和公钥，禁用自动回退。服务端无法确认客户端是否实际执行了校验。
 
 ## 容易混淆的行为
 

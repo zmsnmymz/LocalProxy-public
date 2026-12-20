@@ -1,5 +1,5 @@
 <Window x:Class="DshProxy.Desktop.Shell" xmlns:local="clr-namespace:DshProxy.Desktop" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="DshProxy V2   ·   0.13.0" FontFamily="Microsoft YaHei UI" FontSize="14" Width="1130" Height="790" MinWidth="865" MinHeight="585"
+ Title="{x:Static local:Shell.DesktopCaption}" FontFamily="Microsoft YaHei UI" FontSize="14" Width="1130" Height="790" MinWidth="865" MinHeight="585"
  WindowStartupLocation="CenterScreen" Background="{DynamicResource Back}" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
  PreviewKeyDown="Hotkey">
 <Grid x:Name="Root" Background="{DynamicResource Back}">
@@ -17,7 +17,7 @@
    <StackPanel DockPanel.Dock="Bottom" Margin="1,10,1,0">
     <Button x:Name="ProButton" Content="专业工具" Click="ProClick" Margin="0,0,0,10" Visibility="Collapsed"/>
     <Button Content="收至托盘" Click="ToTray" Margin="0,0,0,15"/>
-    <TextBlock Style="{StaticResource Sub}" HorizontalAlignment="Center" Text="DshProxy  ·  0.13.0"/>
+    <TextBlock Style="{StaticResource Sub}" HorizontalAlignment="Center" x:Name="ProductLabel" Text="{x:Static local:Shell.SidebarCaption}"/>
    </StackPanel>
    <ListBox x:Name="Nav" FontSize="15" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Navigate"/>
   </DockPanel>

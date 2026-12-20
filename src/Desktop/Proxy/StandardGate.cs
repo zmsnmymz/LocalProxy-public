@@ -10,7 +10,7 @@ namespace DshProxy.Desktop.Proxy;
 internal sealed partial class EntryGate
 {
     internal volatile StandardGrant? Standard;
-    async Task ServeStandard(StandardGrant grant,string[] rows,string[] req,TcpClient client,int peer,
+    async Task ServeStandard(StandardGrant grant,string[] rows,string[] req,Stream app,int peer,
         CancellationToken stopToken,CancellationToken budget){
         using var flow=CancellationTokenSource.CreateLinkedTokenSource(stopToken);
         using var preparing=CancellationTokenSource.CreateLinkedTokenSource(flow.Token,budget);
@@ -19,7 +19,6 @@ internal sealed partial class EntryGate
         Meter? meter=null;
         PathWindow.Exchange? exchange=null;
         try{
-            var app=client.GetStream();
             var routing=core.Routing??throw new InvalidDataException();
             string authority=req.Length==3?req[1]:"";
             var h=Host.Parse(authority);

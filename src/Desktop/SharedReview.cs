@@ -14,7 +14,12 @@ public partial class Shell
 {
     StreamWriter journal=null!;
     CancellationToken reviewToken;
-    void Note(string line)=>journal.WriteLine(line);
+    bool countsOnly;
+    void Note(string line){
+        if(countsOnly&&(line.StartsWith("CLI ",StringComparison.Ordinal)||
+            line.StartsWith("MCP ",StringComparison.Ordinal)&&line!="MCP EOF exit=0"))return;
+        journal.WriteLine(line);
+    }
     static Process LaunchTool(bool mcp,params string[] args){
         var start=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,mcp?"DshProxy.Mcp.exe":"DshProxy.Cli.exe")){
             UseShellExecute=false,StandardOutputEncoding=new System.Text.UTF8Encoding(false,true),StandardInputEncoding=new System.Text.UTF8Encoding(false),CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
@@ -79,16 +84,21 @@ public partial class Shell
     internal async Task VerifyShared(string flag){
         Directory.CreateDirectory(captureDir);
         using var log=new StreamWriter(Path.Combine(captureDir,flag[2..]+".log")){AutoFlush=true};
-        journal=log;
+        journal=log;countsOnly=flag.StartsWith("--v18-",StringComparison.Ordinal);
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(180));reviewToken=timeout.Token;
         EnableTray(false);ShowInTaskbar=false;ShowActivated=false;
         WindowStartupLocation=WindowStartupLocation.Manual;Left=-24400;Top=-24400;
         Show();
+        if(countsOnly){
+            CheckProductLabels();
+            Note($"PASS product={ProductVersion} title=matched sidebar=matched");
+        }
         if(flag=="--v07-trust")await CreateTrustFixture();
         if(flag!="--v06-first"){
             ActivateOwner(true);
             try{
-                if(flag=="--v17-standard")await VerifyStandard();
+                if(flag is "--v17-standard" or "--v18-secure")await VerifyStandard(flag=="--v18-secure");
+                else if(flag is "--v18-client" or "--v18-port" or "--v18-revoke")await VerifyStandardClient(flag,true);
                 else if(flag is "--v17-client" or "--v17-port" or "--v17-revoke")await VerifyStandardClient(flag);
                 else if(flag is "--v16-session" or "--v16-port")await VerifySession(flag=="--v16-port");
                 else if(flag=="--v15-curl")await VerifyCurl();

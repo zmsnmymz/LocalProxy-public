@@ -61,10 +61,11 @@ internal static class Wire
         }catch{socket.Dispose();throw;}
     }
     public static ValueTask Send(Stream s,string value,CancellationToken ct)=>s.WriteAsync(Encoding.ASCII.GetBytes(value),ct);
-    public static async Task<string> Read(Stream s, CancellationToken ct,bool headers=false){
+    public static async Task<string> Read(Stream s, CancellationToken ct,bool headers=false,Action? firstByte=null){
         byte[] data=new byte[4096];
         for(int n=1;n<=data.Length;n++){
             if(await s.ReadAsync(data.AsMemory(n-1,1),ct)==0)throw new EndOfStreamException();
+            if(n==1)firstByte?.Invoke();
             if(data[n-1]==10 && (!headers || (n>=4 && data.AsSpan(n-4,4).SequenceEqual("\r\n\r\n"u8))))
                 return Encoding.ASCII.GetString(data,0,n).TrimEnd('\r','\n');
         }

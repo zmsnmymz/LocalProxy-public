@@ -8,7 +8,8 @@ namespace DshProxy.Desktop.Proxy;
 
 internal sealed class StandardGrant
 {
-    internal const string User="v2-auto";
+    internal readonly ProxyIdentity? Identity;
+    internal string User=>Identity==null?"v2-auto":"v2-secure";
     internal readonly string Password=SwitchCore.RandomHex();
     internal string Basic=>SwitchCore.Basic(User+":"+Password);
     internal readonly Meter Local=new();
@@ -22,7 +23,8 @@ internal sealed class StandardGrant
     bool revoked;
     int pid;
     long started;
-    internal StandardGrant(EntryGate gate,bool remember,AppOrigin? lab){
+    internal StandardGrant(EntryGate gate,bool remember,AppOrigin? lab,bool secure){
+        if(secure)Identity=new();
         port=gate.Port;Persistent=remember;Lab=lab;
         key=SHA256.HashData(Encoding.ASCII.GetBytes(gate.Password));
     }
@@ -58,10 +60,14 @@ internal sealed class StandardGrant
                 b.Kind=="suffix"&&pair.Value.EndsWith("."+b.Domain,StringComparison.OrdinalIgnoreCase))).Select(x=>x.Key).ToArray();
         }
         foreach(var flow in close)try{flow.Cancel();}catch(ObjectDisposedException){}
+        if(rules==null)Identity?.Dispose();
     }
     internal object Snapshot(bool attached){
         lock(sync)return new{state=!attached?"suspended":pid==0?"waiting":"bound",oneProcess=true,
             scope="https_connect_443",applicationNative=false,fallback=false,until=Persistent?"fixed_port_desktop":"connection",
+            care=EntryCare.Describe(true,Identity!=null,Persistent),
+            transport=Identity==null?"http":"https",validUntil=Identity?.Expires,
+            tls=Identity==null?null:new{attempts=Identity.Attempts,handshakes=Identity.Handshakes,authenticated=Identity.Authenticated},
             active=active.Count,relay=Relay,relayUpload=Local.Upload,relayDownload=Local.Download,
             general=General,dedicated=AI,denied=Denied,invalidTls=RejectedHello};
     }
@@ -71,14 +77,14 @@ internal sealed partial class Connection
 {
     internal StandardGrant? Standard {get;private set;}
     internal object StandardStatus()=>Standard?.Snapshot(Gateway?.Standard!=null)??
-        new{state="off",oneProcess=true,scope="https_connect_443",applicationNative=false,fallback=false};
-    internal StandardGrant PermitStandard(){
+        new{state="off",transport="off",oneProcess=true,scope="https_connect_443",applicationNative=false,fallback=false};
+    internal StandardGrant PermitStandard(bool secure=false){
         var gate=Gateway??throw new InvalidOperationException();
         Require(Standard==null&&!Busy&&!Stopping&&(gate.Open||gate.AiOpen)&&Layout!=null&&
             Core?.Intact()==true&&Owner(gate.Port)==Environment.ProcessId);
         var fixture=Station?.Application;
         Require(Layout!.Policy.Test==(fixture!=null)&&Layout.Policy.Test==(Station!=null));
-        Standard=new(gate,Layout.Port>0&&AppKey!=null,fixture);
+        Standard=new(gate,Layout.Port>0&&AppKey!=null,fixture,secure);
         gate.Standard=Standard;return Standard;
     }
     internal void RevokeStandard(){

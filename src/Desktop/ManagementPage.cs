@@ -11,7 +11,7 @@ public partial class Shell
         manager.CanManage=()=>!demo&&!live&&!leaving;
         manager.Attach(policy,lab);
         manager.Changed=()=>{if(!leaving&&!demo&&!live){PersonalStatus();PaintPage();}};
-        manager.ConfirmEmergency=()=>!lab&&MessageBox.Show(this,"本机命令行请求断开当前 V2 入口和已有隧道。是否继续？","断开 V2",
+        manager.ConfirmEmergency=()=>!lab&&MessageBox.Show(this,"本机命令行请求撤销自动分流并立即断开。普通 HTTP 应用请清除代理设置。是否继续？","断开 V2",
             MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
         Closed+=(_,_)=>manager.Dispose();
         PaintPage();

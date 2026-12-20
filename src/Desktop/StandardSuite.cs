@@ -11,7 +11,7 @@ namespace DshProxy.Desktop;
 public partial class Shell
 {
     static string LateName(string zone)=>"v16-"+SwitchCore.RandomHex()[..12].ToLowerInvariant()+"."+zone;
-    async Task VerifyStandard(){
+    async Task VerifyStandard(bool secure){
         using var bridge=await Bridge();
         try{
             await using var origin=new AppOrigin{AllowRelay=true};
@@ -36,6 +36,14 @@ public partial class Shell
                 string q=SwitchCore.RandomHex();
                 string next=seed;
                 var secrets=old??grant?.Password;
+                var identity=grant?.Identity;
+                int attempts=identity?.Attempts??0,auth=identity?.Authenticated??0,data=identity?.Data??0,tls=identity?.Handshakes??0;
+                string options="";
+                if(identity!=null){
+                    string pin=id=="wrong-pin"?"sha256//"+Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)):identity.Pin;
+                    string trust=id=="untrusted"?"origin.pem":id is "old-secret" or "blocked"?"second.pem":"entry.pem";
+                    options=$"proxy-cacert = \"{trust}\"\nproxy-pinnedpubkey = \"{pin}\"\n";
+                }
                 origin.Navigate=(nonce,name,via,proof)=>{
                     lock(log){
                         Require(name==next&&q==nonce&&origin.Confirm(nonce,name,via,proof));
@@ -54,7 +62,7 @@ public partial class Shell
                     "proto = \"=https\"","proto-redir = \"=https\"","max-time = 13","connect-timeout = 6",
                     "max-filesize = 256","retry = 0","cacert = \"origin.pem\"",
                     $"resolve = \"*:{origin.NativePort}:127.0.0.1\"",
-                    secrets==null?"proxy = \"\"":$"proxy = \"{gate.Address}\"\nproxy-basic\nproxy-user = \"v2-auto:{secrets}\"\nnoproxy = \"\"",
+                    secrets==null?"proxy = \"\"":options+$"proxy = \"{(identity==null?gate.Address:"https://127.0.0.1:"+gate.Port)}\"\nproxy-basic\nproxy-user = \"{grant?.User??"v2-auto"}:{secrets}\"\nnoproxy = \"\"",
                     $"url = \"https://{seed}:{origin.NativePort}/{q}\"",
                     "write-out = \"\\n%{http_code} %{http_connect} %{exitcode} %{num_redirects} %{num_connects} %{proxy_used}\\n\"",""});
                 using var job=new KernelJob();
@@ -70,6 +78,18 @@ public partial class Shell
                 int count=origin.Hits-before,direct=origin.Native-native,local=origin.Relayed-relay;
                 Note($"CURL {id} seeds=1 http={stats[0]} connect={stats[1]} exit={stats[2]} redirects={stats[3]} sockets={stats[4]} proxy={stats[5]} native={direct} relay={local} target={count} probe={station.Hits-control} tlsDenied={grant?.RejectedHello??0}");
                 Require(station.Hits==control&&direct==(id=="direct"?1:0)&&stats[5]==(secrets==null?0:1));
+                if(identity!=null){
+                    var socket=identity.Attempts-attempts;
+                    var payload=identity.Data-data;
+                    var authenticated=identity.Authenticated-auth;
+                    Note($"TLS {id} attempts={socket} handshake={identity.Handshakes-tls} data={payload} authenticated={authenticated} target={count} received={(stats[0]==200?1:0)}");
+                    Require(socket>=1&&socket==stats[4]&&authenticated==(expected is 200 or 403?socket:0));
+                    if(id is "untrusted" or "wrong-pin"){
+                        Require(payload==0&&stats[1]==0&&stats[0]==0&&stats[2]==(id=="wrong-pin"?90:60)&&count==0&&local==0);
+                        return;
+                    }
+                    Require(payload==socket);
+                }
                 if(expected!=200){
                     Require(stats[1]==expected&&stats[0]==0&&stats[2]!=0&&count==0&&local==0&&log.Count==0);
                     return;
@@ -89,18 +109,30 @@ public partial class Shell
                         var mcp=Body(await Tool(bridge,"explain_route",new{domain=x.host})).GetProperty("standard");
                         string route=x.via switch{"G1"=>"general","AI1"=>"dedicated",_=>"relay"};
                         Require(cli.GetRawText()==mcp.GetRawText()&&Value(cli,"action")==route);
-                        Note($"HOP {i+1} route={route} rule={Value(cli,"rule")} via={x.via} receipt={x.proof[..12]}");
+                        Note($"HOP {i+1} route={route} rule={Value(cli,"rule")} via={x.via} receipt={(secure?"verified":x.proof[..12])}");
                     }
                 }
             }
             await Run("direct",cn,null,200);
-            var auto=link.PermitStandard();
+            var auto=link.PermitStandard(secure);
+            if(secure){
+                auto.Identity!.WritePublic(Path.Combine(dir,"entry.pem"));
+                await Run("untrusted",cn,auto,0);
+                await Run("wrong-pin",cn,auto,0);
+                await Run("wrong-secret",cn,auto,407,SwitchCore.RandomHex());
+            }
             await Run("browse",LateName("unknown.invalid"),auto,200);
             await Run("other-process",LateName("ai.invalid"),auto,407);
             link.RevokeStandard();
-            await Run("revoked",cn,null,407,auto.Password);
+            if(!secure)await Run("revoked",cn,null,407,auto.Password);
             Code(await Commit(await PreviewAction("deny","--domain",cn,"--kind","exact"),"curl-deny17"),"committed");
-            var blocked=link.PermitStandard();
+            var blocked=link.PermitStandard(secure);
+            if(secure){
+                // New grant, new identity. A different controlled process may
+                // present the previous synthetic password only after verifying it.
+                blocked.Identity!.WritePublic(Path.Combine(dir,"second.pem"));
+                await Run("old-secret",cn,blocked,407,auto.Password);
+            }
             await Run("blocked",cn,blocked,403);
             link.RevokeStandard();
             await RequestDenied(gate,cn+":443",403,gate.Basic,reviewToken);

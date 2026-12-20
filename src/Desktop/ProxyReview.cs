@@ -80,7 +80,7 @@ public partial class Shell
         WindowStartupLocation=WindowStartupLocation.Manual;Left=-24500;Top=-24500;
         Show();Shot("home");
         Require(!link.Active&&!demo&&!live&&activeSamplers==0&&personal.Count==0);
-        Log("OFFLINE 0.17.0 • no nodes, sampler=0, owned cores=0");
+        Log("OFFLINE 0.18.0 • no nodes, sampler=0, owned cores=0");
         if(modeName=="resume"){
             Require(interrupted);Log("PASS interrupted marker detected, no automatic start or deletion");Close();return;
         }

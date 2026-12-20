@@ -23,6 +23,12 @@ public partial class Shell
         Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         Root.UpdateLayout();
     }
+    void CheckProductLabels(){
+        var expected=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Shell).Assembly.Location).ProductVersion?.Split('+')[0];
+        if(string.IsNullOrWhiteSpace(expected)||Title!="DshProxy V2   ·   "+expected||
+            ProductLabel.Text!="DshProxy  ·  "+expected||ProductVersion!=expected)
+            throw new InvalidDataException("窗口、侧栏与程序产品版本不一致");
+    }
     public void ValidateScreens()
     {
         Directory.CreateDirectory(captureDir);
@@ -31,6 +37,7 @@ public partial class Shell
         Left=-24000;Top=-24000;WindowStartupLocation=WindowStartupLocation.Manual;ShowInTaskbar=false;ShowActivated=false;
         Show();
         WaitForPaint();
+        CheckProductLabels();
         var dpi=VisualTreeHelper.GetDpi(Root);
         SaveScreen("preview",dpi);
         if(demo || connected || PowerText.Text!="连接" || Ping.Text!="—")throw new InvalidDataException("预览值错误");

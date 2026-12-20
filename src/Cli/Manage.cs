@@ -84,6 +84,13 @@ internal static class Manage
             }
             Console.WriteLine($"通用组 {V("general")}，AI 专用组 {V("dedicated")}，通用组最近验证 {V("verifiedAt")}");
             if(V("failureScope")=="general")Console.WriteLine("通用新流暂停，AI 专用组保持，需另选通用线路。");
+            var standard=data.GetProperty("standard");
+            if(Get(standard,"transport")=="https")
+                Console.WriteLine("自动分流使用 HTTPS 代理。应用须校验证书并固定公钥，重开桌面后更新证书、公钥与密码。");
+            else if(Get(standard,"transport")=="http")
+                Console.WriteLine("普通自动分流无法验证入口，重开后需重新授权。");
+            if(Get(standard,"state")=="suspended")Console.WriteLine("授权已暂停，仅原桌面和原应用可在相同固定端口恢复。");
+            Console.WriteLine("使用普通 HTTP 代理时，请先关闭接入应用或清除代理设置，再断开或退出。");
             Console.WriteLine($"最近结果 {V("last")}，仅统计使用 V2 入口的连接。");
         }else if(method=="nodes"){
             foreach(var item in data.GetProperty("nodes").EnumerateArray())

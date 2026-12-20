@@ -7,7 +7,7 @@ function New-LocalProxyHttpClient {
     foreach($lib in 'Core','Runtime'){
         $file=(Resolve-Path -LiteralPath "$PSScriptRoot/$lib.dll" -ErrorAction Stop).Path
         $loaded=[Reflection.Assembly]::LoadFrom($file)
-        if($loaded.Location -ne $file -or $loaded.GetName().Version.ToString() -ne '0.17.0.0'){
+        if($loaded.Location -ne $file -or $loaded.GetName().Version.ToString() -ne '0.18.0.0'){
             throw 'Use a fresh PowerShell session and one matching installation'
         }
     }

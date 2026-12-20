@@ -166,6 +166,7 @@ internal sealed partial class Coordinator : IDisposable
             credential=Port!=0&&Records.Any(n=>n.Remember)?"fixed_revocable":"session",
             availabilityBasis="local_session_only",changedPort="reauthenticate",installedClients="unknown",native="application_socket",fallback=false,
             systemProxy=false,cache="no_reuse",existing="in_flight_may_finish",userAgent="application_only"},
+        httpCare=EntryCare.Describe(false,false,Port!=0&&Records.Any(n=>n.Remember)),
         entryAuth=Port!=0&&Records.Any(n=>n.Remember)?"fixed_revocable":"session",
         entryIssue=Link.PortConflict&&Port==Link.Layout?.Port?"port_in_use":null,
         mode=!CanManage()?"inactive_view":Lab?"synthetic":"personal",active=Link.Active,busy=Busy,
@@ -256,7 +257,7 @@ internal sealed partial class Coordinator : IDisposable
                 case "operation" when q.Operation!=null:return Lookup(q);
                 case "emergency" when caller.Channel=="cli":
                     if(!ConfirmEmergency())return Answer(q,"denied",ok:false);
-                    await Disconnect();return Answer(q,"disconnected");
+                    Link.RevokeStandard();await Disconnect();return Answer(q,"disconnected");
                 default:return Answer(q,"unsupported",ok:false);
             }
         }catch{return Answer(q,"invalid",ok:false);}

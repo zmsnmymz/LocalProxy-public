@@ -149,6 +149,13 @@ internal sealed partial class EntryGate
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(12000);
             var budget=timeout.Token;
+            var first=new byte[1];
+            if(await client.Client.ReceiveAsync(first.AsMemory(),SocketFlags.Peek,budget)!=1)return;
+            if(first[0]==22){
+                if(Standard is {Identity:{} identity} secure)
+                    await SecureProxy(client,((IPEndPoint)client.Client.RemoteEndPoint!).Port,secure,identity,ct,budget);
+                return;
+            }
             var rows=(await Read(app,budget,true)).Split("\r\n");
             var req=rows[0].Split(' ');
             var auth=rows.Where(s=>s.StartsWith("Proxy-Authorization:",StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -157,8 +164,8 @@ internal sealed partial class EntryGate
             bool Auth(string basic)=>auth.Length==1&&CryptographicOperations.FixedTimeEquals(
                 Encoding.ASCII.GetBytes(auth[0][20..].Trim()),Encoding.ASCII.GetBytes("Basic "+basic));
             // A separate, opt-in credential is never treated as ordinary or as a probe.
-            if(Standard is {} grant&&Auth(grant.Basic)&&grant.Bind(peer,Port)){
-                await ServeStandard(grant,rows,req,client,peer,ct,budget);
+            if(Standard is {Identity:null} grant&&Auth(grant.Basic)&&grant.Bind(peer,Port)){
+                await ServeStandard(grant,rows,req,app,peer,ct,budget);
                 return;
             }
             bool batch=ticket!=null&&Auth(ticket.Basic)&&ticket.Owns(peer,Port);
