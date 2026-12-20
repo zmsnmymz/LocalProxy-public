@@ -61,8 +61,11 @@ internal sealed partial class EntryGate
         var ct=handshake.Token;
         using var proxy=new SslStream(client.GetStream(),true);
         try{
+            var window=Edge;
+            bool internalPeer=window?.Grant==grant;
+            bool Current()=>internalPeer?window!.Reserved(peer):Standard==grant;
             ct.ThrowIfCancellationRequested();
-            Require(DateTimeOffset.UtcNow<identity.Expires&&Standard==grant);
+            Require(DateTimeOffset.UtcNow<identity.Expires&&Current());
             await proxy.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{
                 ServerCertificate=identity.Certificate,AllowTlsResume=false,AllowRenegotiation=false,
                 EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13
@@ -70,8 +73,8 @@ internal sealed partial class EntryGate
             Interlocked.Increment(ref identity.Handshakes);
             var rows=(await Read(proxy,ct,true,()=>Interlocked.Increment(ref identity.Data))).Split("\r\n");
             var auth=rows.Where(s=>s.StartsWith("Proxy-Authorization:",StringComparison.OrdinalIgnoreCase)).ToArray();
-            if(Standard!=grant||auth.Length!=1||!CryptographicOperations.FixedTimeEquals(
-                Encoding.ASCII.GetBytes(auth[0][20..].Trim()),Encoding.ASCII.GetBytes("Basic "+grant.Basic))||!grant.Bind(peer,Port)){
+            if(!Current()||auth.Length!=1||!CryptographicOperations.FixedTimeEquals(
+                Encoding.ASCII.GetBytes(auth[0][20..].Trim()),Encoding.ASCII.GetBytes("Basic "+grant.Basic))||!(internalPeer?window!.Claim(peer):grant.Bind(peer,Port))){
                 await Send(proxy,"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"LocalProxy TLS\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",ct);
                 return;
             }

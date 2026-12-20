@@ -208,6 +208,7 @@ internal sealed partial class Connection
         }
     }
     async Task Release(){
+        await CloseEdge();
         if(Standard?.Persistent!=true)RevokeStandard();
         var gate=Gateway;var core=Core;Gateway=null;Core=null;AppKey=null;
         Isolated=false;Current=Ready=Candidate=Dedicated=-1;Confirmed="";VerifiedAt=AiVerifiedAt=null;DedicatedError=null;
@@ -226,6 +227,7 @@ internal sealed partial class Connection
         FailureScope=reason.Contains("意外退出")?"whole_session":null;
         Gateway?.CancelCurl();
         Stopping=true;Serial++;Message=reason;
+        _=CloseEdge();
         if(Gateway!=null)Gateway.Open=Gateway.AiOpen=false;
         work?.Cancel();
         Update("正在断开");

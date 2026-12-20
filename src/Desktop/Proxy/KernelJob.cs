@@ -11,7 +11,7 @@ using static DshProxy.Desktop.Proxy.Wire;
 namespace DshProxy.Desktop.Proxy;
 
 // Every launch has a private, non-inheritable job. Only the specified pipes and NUL reach the suspended child.
-internal sealed class KernelJob:IDisposable
+internal sealed partial class KernelJob:IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     struct StartInfo {

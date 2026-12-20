@@ -26,9 +26,10 @@ internal sealed class Meter
     }
     public void End(int id)=>flows.TryRemove(id,out _);
     public void Error(string kind){Interlocked.Increment(ref failures);Volatile.Write(ref last,kind);}
-    public async Task Pump(Stream input,Stream output,bool outgoing,CancellationToken ct,PathWindow.Exchange? evidence){
+    public async Task Pump(Stream input,Stream output,bool outgoing,CancellationToken ct,PathWindow.Exchange? evidence,EdgeCounter.Flight? flight=null){
         var b=new byte[32768];int size;
         while((size=await input.ReadAsync(b,ct))>0){
+            flight?.Seen();flight=null;
             evidence?.Seen(outgoing);
             await output.WriteAsync(b.AsMemory(0,size),ct);
             if(outgoing)Interlocked.Add(ref up,size);else Interlocked.Add(ref down,size);

@@ -59,6 +59,7 @@ internal sealed partial class EntryGate
     internal string Target=>core.Routing?.Ports!=null?ExplicitPolicy.Ordinary+":443":destination>0?"127.0.0.1:"+destination:"example.com:443";
     internal string LastStep="";
     internal volatile bool Open;
+    internal volatile EdgeWindow? Edge;
     internal CurlAccess? Curl;
     internal void CancelCurl()=>Interlocked.Exchange(ref Curl,null)?.Stop();
     int checkPeer;
@@ -152,8 +153,10 @@ internal sealed partial class EntryGate
             var first=new byte[1];
             if(await client.Client.ReceiveAsync(first.AsMemory(),SocketFlags.Peek,budget)!=1)return;
             if(first[0]==22){
-                if(Standard is {Identity:{} identity} secure)
-                    await SecureProxy(client,((IPEndPoint)client.Client.RemoteEndPoint!).Port,secure,identity,ct,budget);
+                int sender=((IPEndPoint)client.Client.RemoteEndPoint!).Port;
+                var secure=Edge is {} edge&&edge.Reserved(sender)?edge.Grant:Standard;
+                if(secure?.Identity is {} identity)
+                    await SecureProxy(client,sender,secure,identity,ct,budget);
                 return;
             }
             var rows=(await Read(app,budget,true)).Split("\r\n");

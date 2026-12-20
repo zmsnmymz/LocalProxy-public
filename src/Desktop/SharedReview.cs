@@ -84,11 +84,11 @@ public partial class Shell
     internal async Task VerifyShared(string flag){
         Directory.CreateDirectory(captureDir);
         using var log=new StreamWriter(Path.Combine(captureDir,flag[2..]+".log")){AutoFlush=true};
-        journal=log;countsOnly=flag.StartsWith("--v18-",StringComparison.Ordinal);
+        journal=log;countsOnly=flag=="--v19-chain"||flag.StartsWith("--v18-",StringComparison.Ordinal);
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(180));reviewToken=timeout.Token;
         EnableTray(false);ShowInTaskbar=false;ShowActivated=false;
         WindowStartupLocation=WindowStartupLocation.Manual;Left=-24400;Top=-24400;
-        Show();
+        if(flag!="--v19-chain")Show();
         if(countsOnly){
             CheckProductLabels();
             Note($"PASS product={ProductVersion} title=matched sidebar=matched");
@@ -97,7 +97,8 @@ public partial class Shell
         if(flag!="--v06-first"){
             ActivateOwner(true);
             try{
-                if(flag is "--v17-standard" or "--v18-secure")await VerifyStandard(flag=="--v18-secure");
+                if(flag=="--v19-chain")await VerifyEdgeChain();
+                else if(flag is "--v17-standard" or "--v18-secure")await VerifyStandard(flag=="--v18-secure");
                 else if(flag is "--v18-client" or "--v18-port" or "--v18-revoke")await VerifyStandardClient(flag,true);
                 else if(flag is "--v17-client" or "--v17-port" or "--v17-revoke")await VerifyStandardClient(flag);
                 else if(flag is "--v16-session" or "--v16-port")await VerifySession(flag=="--v16-port");

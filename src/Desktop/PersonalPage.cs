@@ -73,7 +73,7 @@ public partial class Shell
             HeroTitle.Text=link.Active?link.Stage:"尚未连接";
             HeroInfo.Text=link.Busy?"正在处理  ·  "+Compact(link.Candidate):
                 link.Current>=0?"最近一次目标验证  ·  "+link.Confirmed:link.Isolated?"普通新连接已暂停。请选择其他通用节点恢复。":link.Active?"只有应用主动使用此地址才会通过选定节点联网。":
-                personal.Count==0?"先添加一条 Hysteria2 线路，其他应用保持原有设置。":"连接后，在需要使用的应用中填写本机代理地址。";
+                personal.Count==0?"先添加一条 Hysteria2 线路，其他应用保持原有设置。":"连接后可直接打开独立 Edge，其他应用保持原有设置。";
             PowerText.Text=link.Stopping?"断开中":link.Busy?"取消":link.Active?"断开":"连接";
             Power.ToolTip=link.Active?"关闭入口和已有隧道":"启动个人代理，仅供主动设置的应用使用";
             AutomationProperties.SetName(Power,PowerText.Text);
@@ -82,6 +82,8 @@ public partial class Shell
             PingLabel.Text="本机端口";Ping.Text=link.Gateway?.Port.ToString()??"—";
             SelectNode.Content=link.Active?"切换节点  ›":"管理节点  ›";
         }
+        if(index==0&&manager.Attached&&!manager.Lab&&!synthetic&&link.Gateway is {} browserGate&&
+            (browserGate.Open||browserGate.AiOpen||browserGate.Edge!=null))EdgeCard(browserGate);
         if(index==0&&link.Gateway is {} current)CoexistencePanel(current);
         if(index==0&&manager.Attached)ShowGroups();
         if(link.Message.Length>0&&!link.Busy)Card("连接提示",link.Message);

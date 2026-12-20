@@ -17,6 +17,9 @@ internal sealed partial class EntryGate
         var ct=preparing.Token;
         int id=0;
         Meter? meter=null;
+        EdgeCounter.Flight? flight=null;
+        var window=Edge;
+        bool browser=window!=null&&window.Grant==grant;
         PathWindow.Exchange? exchange=null;
         try{
             var routing=core.Routing??throw new InvalidDataException();
@@ -41,7 +44,7 @@ internal sealed partial class EntryGate
             int node=ai?Ai:General;
             void Current(){
                 ct.ThrowIfCancellationRequested();
-                Require(Standard==grant&&Blocks==rules&&core.Intact()&&Owner(Port)==Environment.ProcessId&&
+                Require((browser?window!.Attached:Standard==grant)&&Blocks==rules&&core.Intact()&&Owner(Port)==Environment.ProcessId&&
                     (relay?Open||AiOpen:ai?AiOpen&&node==Ai:Open&&node==General));
             }
             if(!grant.Attach(flow,host))return;
@@ -53,6 +56,7 @@ internal sealed partial class EntryGate
                 Interlocked.Increment(ref grant.RejectedHello);return;
             }
             Current();
+            if(browser)flight=(relay?window!.Relay:ai?window!.Dedicated:window!.General).Begin();
             using var upstream=relay?await Relay():await core.Dial(routing.Map(host),ct);
             Current();
             var remote=upstream.GetStream();
@@ -71,7 +75,7 @@ internal sealed partial class EntryGate
             await remote.WriteAsync(hello,ct);
             meter.Prefix(hello.Length);
             var up=meter.Pump(app,remote,true,flow.Token,exchange);
-            var down=meter.Pump(remote,app,false,flow.Token,exchange);
+            var down=meter.Pump(remote,app,false,flow.Token,exchange,flight);
             await Task.WhenAny(up,down);flow.Cancel();
             await Task.WhenAll(up,down);
 
@@ -79,7 +83,7 @@ internal sealed partial class EntryGate
                 // There is no hostname re-resolution at connect time. Never
                 // attempt another address, proxy, family or fallback on failure.
                 if(lab!=null)return await Connect(lab.NativePort,Environment.ProcessId,
-                    ()=>Standard==grant&&lab==grant.Lab,ct);
+                    ()=>(browser?window!.Attached:Standard==grant)&&lab==grant.Lab,ct);
                 var addresses=await Dns.GetHostAddressesAsync(host+".",ct);
                 var local=NetworkInterface.GetAllNetworkInterfaces().SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(x=>x.Address);
                 Require(SessionAddress.SafeSet(addresses,local));
@@ -95,7 +99,7 @@ internal sealed partial class EntryGate
             NetworkInformationException or ArgumentException or NotSupportedException){ }
         finally{
             if(id!=0)meter!.End(id);
-            exchange?.End();
+            flight?.Dispose();exchange?.End();
             grant.End(flow);
         }
     }
