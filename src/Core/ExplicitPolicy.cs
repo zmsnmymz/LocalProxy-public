@@ -26,12 +26,16 @@ public sealed class ExplicitPolicy
     public bool Accept(Block b)=>b.Kind is "exact" or "suffix" && Valid(b.Domain) && !IsPrivate(b.Domain)
         && !protectedNames.Any(p=>Below(p,b.Domain.ToLowerInvariant()));
     static bool Limited(Rule r)=>r.Core!=Route.General || r.Id is "DL" or "DL-EDGE" or "DL-CN" or "DL-LOCAL" or "DL-SUB";
+    // Only exact aliases in the isolated exercise have their suffix removed.
+    internal string RuleHost(string n)=>Test&&(n is "store.steampowered.com.invalid" or
+        "cdn.steamcontent.com.invalid" or "www.bilibili.com.invalid" or "auth.gaijinent.com.invalid" or
+        "nested.xz.pphimalayanrt.com.invalid")?n[..^8]:n;
     public Verdict Decide(string? name,IEnumerable<Block> blocks,bool dedicated){
         if(!Valid(name))return new("reject","unsupported","invalid");
         var n=name!.ToLowerInvariant();
         if(IsPrivate(n))return new(dedicated?"dedicated":"reject",dedicated?"AI":"dedicated_unavailable","ai");
         foreach(var b in blocks) if(n==b.Domain||(b.Kind=="suffix"&&Below(n,b.Domain)))return new("reject","user_"+b.Kind,"ordinary");
-        if(Test && (n=="store.steampowered.com.invalid"||n=="cdn.steamcontent.com.invalid"))n=n[..^8];
+        n=RuleHost(n);
         var r=rules.FirstOrDefault(x=>x.Applies(n));
         if(r==null)return new("general","default","ordinary");
         return new(Limited(r)?"reject":"general",r.Id,r.Steam?"steam":"classified");

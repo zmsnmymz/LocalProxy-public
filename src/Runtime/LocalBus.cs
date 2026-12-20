@@ -25,7 +25,7 @@ public sealed record Request(string Method, string RequestId, int? Version=null,
     public static string Id()=>Guid.NewGuid().ToString("N");
     public static bool IsId(string? value)=>value!=null&&value.Length is >0 and <=48&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
     public static string Reply(Request q,string code,object? data=null,string? instance=null,int version=0,int generation=0,string evidence="local",bool ok=true)
-        => Json(new{protocol=1,product="0.13.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
+        => Json(new{protocol=1,product="0.14.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
             observedAt=DateTimeOffset.UtcNow,evidence,ok,code,data});
     public static string Fail(Request q,string code)=>Reply(q,code,ok:false);
 }
@@ -41,7 +41,7 @@ public static class LocalBus
     const PipeOptions Options=PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
     static string Name(bool lab){
         using var user=WindowsIdentity.GetCurrent();
-        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v13-test/"+AppContext.BaseDirectory.ToUpperInvariant() :"/v13-personal");
+        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v14-test/"+AppContext.BaseDirectory.ToUpperInvariant() :"/v14-personal");
         return "DshProxy.V2.1."+Convert.ToHexString(SHA256.HashData(Utf.GetBytes(key)))[..28];
     }
     static Caller Identify(int pid,bool server){
@@ -69,7 +69,10 @@ public static class LocalBus
         var b=new byte[n];await stream.ReadExactlyAsync(b,ct);
         return Utf.GetString(b);
     }
-    public static async Task<string> Call(Request q,bool lab){
+    public static Task<string> Call(Request q,bool lab)=>Call(q,lab,null);
+    // The participating HTTPS client binds its socket to the authenticated desktop,
+    // never to a PID or executable path supplied on the command line.
+    public static async Task<string> Call(Request q,bool lab,Action<Caller>? verifiedPeer){
         using var pipe=new NamedPipeClientStream(".",Name(lab),PipeDirection.InOut,Options,TokenImpersonationLevel.Identification);
         using var time=new CancellationTokenSource(q.Method=="probe"?72000:35000);
         try{
@@ -81,6 +84,7 @@ public static class LocalBus
             using var doc=JsonDocument.Parse(json);
             if(doc.RootElement.GetProperty("protocol").GetInt32()!=1||doc.RootElement.GetProperty("requestId").GetString()!=q.RequestId||peer!=Identify(pid,true))
                 throw new UnauthorizedAccessException();
+            verifiedPeer?.Invoke(peer);
             return json;
         }catch(TimeoutException){return Request.Fail(q,"not_running");}
         catch(UnauthorizedAccessException){return Request.Fail(q,"identity_denied");}

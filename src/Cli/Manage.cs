@@ -12,7 +12,7 @@ internal static class Manage
     static readonly (string Method,string Name,string Summary,string Keys,string Required)[] Methods=[
         ("status","status","读取 V2 实例、组选择、版本和可恢复版本。不会启动桌面。","",""),
         ("nodes","list_nodes","只返回安全编号、分组、信任范围和导入摘要。","",""),
-        ("explain","explain_route","离线解释单个域名的显式策略，不能推断其他应用。","domain","domain"),
+        ("explain","explain_route","分别解释显式入口及 application 自愿 HTTPS 客户端的新连接决策。native 只表示该客户端选择原生套接字。不会访问目标，不能推断其他应用或 UU 接管。","domain","domain"),
         ("metrics","get_metrics","本次 V2 入口活动隧道和采样，缺证返回未知。","",""),
         ("plan","preview_changes","生成有期限的单动作预览。动作 select、deny、remove、connect、disconnect、rollback、probe、compare、download、import。download 仅单个通用节点，path=kernel（默认，指定候选）或 entry（已验证的当前应用认证入口），family 为 IPv4 或 IPv6，sample 为 1MB（默认）或 20MB。必须在桌面批准。","version action group node other family sample path domain kind revision batch","version action"),
         ("apply","apply_changes","按批准计划号提交一次。重试使用原 requestId。","plan","plan requestId"),
@@ -94,6 +94,9 @@ internal static class Manage
             Console.WriteLine(t.ValueKind!=JsonValueKind.Object?"无当前采样":$"V2 活动隧道 {Get(t,"active")}，上传 {Get(t,"upload")} 字节，下载 {Get(t,"download")} 字节。");
             Console.WriteLine("最近测量 "+V("probe"));
         }else if(method=="explain"){
+            var app=data.GetProperty("application");
+            string path=Get(app,"action") switch{"native"=>"原生连接","dedicated"=>"AI 专用组","general"=>"通用组",_=>"停止"};
+            Console.WriteLine($"自愿接入的 HTTPS 客户端会选择{path}，规则 {Get(app,"rule")}，依据 {Get(app,"reason")}。无失败回退。");
             Console.WriteLine($"显式规则 {V("rule")}，当前动作 {V("effective")}。没有此应用的直接观测记录。");
         }else if(method=="plan"){
             Console.WriteLine($"{V("action")}  {V("from")} → {V("to")}  目标 {V("target")}，最多 {V("budget")} 次。");

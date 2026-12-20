@@ -8,6 +8,8 @@ try
     if(OperatingSystem.IsWindows() && (args.FirstOrDefault()=="v2" || Path.GetFileName(Environment.ProcessPath)=="DshProxy.Mcp.exe"))
         return await DshProxy.Cli.Manage.Run(args);
     string cmd = args.FirstOrDefault() ?? "demo";
+    if(OperatingSystem.IsWindows()&&args is ["fetch"])return await DshProxy.Cli.AppFetch.Run();
+    if(OperatingSystem.IsWindows()&&args is ["--v14-client"])return await DshProxy.Cli.AppFetch.Exercise();
     if(cmd=="game-check"){
         if(!GameProbe.TryCreate(args[1..],out var probe,out int samples)){
             Console.WriteLine(Request.Json(new {schema="game-sockets.v1",error="invalid_arguments"}));

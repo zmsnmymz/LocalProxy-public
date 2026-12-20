@@ -18,6 +18,7 @@ internal sealed partial class Coordinator : IDisposable
     internal Block[] Rules=[];
     internal LocalStore? Store;
     internal ExplicitPolicy Policy=null!;
+    AppPolicy appPolicy=null!;
     internal string Last="offline";
     internal Func<bool> CanManage=()=>true;
     internal Action? Changed;
@@ -29,7 +30,7 @@ internal sealed partial class Coordinator : IDisposable
     Task? listener;
     int[] available=[];
     internal void Attach(DshProxy.Core.Policy source,bool lab){
-        Policy=new(source,lab);
+        Policy=new(source,lab);appPolicy=new(source,lab);
         Store=new(lab);Reload();Listen(lab);
     }
     void Reload(){
@@ -171,6 +172,32 @@ internal sealed partial class Coordinator : IDisposable
             exitFamily="unknown",sameExit=(bool?)null,upstream=Verified(i)?"recent_probe":"unknown",
             verifiedTrust=Verified(i)?x.Value.Trust:"unknown",profileEffect="unknown"}).ToArray(),
         import=Batch is {} b&&b.Until>Environment.TickCount64?new{batch=b.Id,count=b.Nodes.Length,ai=b.Nodes.Count(x=>x.Dedicated)}:null};
+    AppRoute ApplicationPath(string? host){
+        var gate=Link.Gateway;
+        var want=appPolicy.Decide(host,Rules,true,true);
+        bool live=false;
+        if(Attached&&!Store!.Blocked&&CanManage()&&!Busy&&!Editing&&gate!=null&&
+            Link.Layout?.Policy==Policy&&gate.Blocks==Rules){
+            try{live=Link.Core?.Intact()==true&&Wire.Owner(gate.Port)==Environment.ProcessId;}
+            catch{ /* No independent session identity. */ }
+        }
+        string action="reject",reason=want.Rule;
+        if(want.Action!="reject"){
+            if(!live)reason="session_unavailable";
+            else{
+                var actual=appPolicy.Decide(host,Rules,gate!.Open&&gate.General==Link.Ready&&Link.Ready>=0,
+                    gate.AiOpen&&gate.Ai==Link.Dedicated&&Link.Dedicated>=0);
+                action=actual.Action;
+                reason=action switch{
+                    "native"=>"native_rule","dedicated"=>"protected_only",
+                    "general" when actual.Rule=="default"=>"unknown_via_general",
+                    "general"=>"general_rule",_=>actual.Rule};
+            }
+        }
+        return new(action,want.Rule,want.Category,reason,want.Action,appPolicy.Revision,Link.Serial,
+            action is "dedicated" or "general"?gate!.Port:null,
+            action=="dedicated"?Id(Link.Dedicated):action=="general"?Id(Link.Ready):null);
+    }
     string Explain(Request q){
         var name=q.Domain switch{"codex"=>"api.openai.com","chatgpt"=>"chatgpt.com","steam"=>"store.steampowered.com",_=>q.Domain};
         var expected=Policy.Decide(name,Rules,PrivateSelected>=0);
@@ -178,7 +205,7 @@ internal sealed partial class Coordinator : IDisposable
         var ai=name!=null&&Policy.IsPrivate(name);
         bool ready=ai?Link.Gateway?.AiOpen==true:Link.Gateway?.Open==true;
         var result=Link.Gateway==null?"not_running":active.Action=="reject"||!ready?"reject":active.Action;
-        return Answer(q,"ok",new{expected,effective=result,rule=active.Rule,selected=result is "general" or "dedicated"?Id(ai?Link.Dedicated:Link.Ready):null,
+        return Answer(q,"ok",new{application=ApplicationPath(name),expected,effective=result,rule=active.Rule,selected=result is "general" or "dedicated"?Id(ai?Link.Dedicated:Link.Ready):null,
             ruleVersion=Version,scope="explicit_connect",evidence="offline_explanation",observedTarget="unknown",
             reason="no_browsing_history",groupVerifiedAt=result=="reject"?null:ai?Link.AiVerifiedAt:Link.VerifiedAt});
     }

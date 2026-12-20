@@ -38,6 +38,8 @@ internal sealed class LoopStation:IDisposable
     internal enum Shape { Normal,Slow,Drip,Stall,Short,Chunked,Ambiguous,Redirect,NoHeaders }
     internal volatile Shape Response;
     internal volatile bool DropProbe;
+    // Optional synthetic HTTPS destination on the existing loopback listeners.
+    internal volatile AppOrigin? Application;
     internal TaskCompletionSource? BodyStarted;
     async Task ReplySample(Stream s,string proof,int bytes,CancellationToken ct){
         var shape=Response;
@@ -119,6 +121,18 @@ internal sealed class LoopStation:IDisposable
         using(peer)try{
             int port=((IPEndPoint)peer.Client.RemoteEndPoint!).Port;
             var s=peer.GetStream();
+            if(Application is {} originServer){
+                var head=new byte[1];
+                if(await peer.Client.ReceiveAsync(head,SocketFlags.Peek,stop.Token)==1&&head[0]==22){
+                    int local=((IPEndPoint)peer.Client.LocalEndPoint!).Port;
+                    int sender=Owner(port,local);
+                    if(senders.TryGetValue(sender,out int source)&&servers[source].Same()){
+                        var name=Ports!.Single(p=>p.Value==local).Key;
+                        await originServer.Reply(peer,Lines[source].Label,name);
+                    }
+                    return;
+                }
+            }
             while(!stop.IsCancellationRequested){
                 var q=await Read(s,stop.Token);
                 bool sample=q.Length==43&&q.EndsWith(":sample",StringComparison.Ordinal);

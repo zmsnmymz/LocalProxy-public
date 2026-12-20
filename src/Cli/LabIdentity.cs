@@ -8,7 +8,7 @@ using System.Text;
 
 namespace DshProxy.Cli;
 
-// Exclusive to the ephemeral lab. No production transport, port parameters, arbitrary URLs or redirects.
+// Owned loopback only. Also used to authenticate the desktop listener in the opt-in HTTPS client.
 internal static class Wire
 {
     public static void Require(bool ok){ if(!ok)throw new InvalidDataException(); }

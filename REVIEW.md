@@ -1,4 +1,4 @@
-# LocalProxy 0.13.0 审阅指南
+# LocalProxy 0.14.0 审阅指南
 
 先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
 
@@ -16,6 +16,7 @@
 ## 本轮相关代码
 
 - 0.13.0 · [存储检查点](src/Runtime/StoreCheckpoint.cs) · [本机资料库](src/Runtime/LocalStore.cs)
+- 0.14.0 · [应用分流](src/Core/AppPolicy.cs) · [下载客户端](src/Cli/AppFetch.cs)
 
 ## 容易混淆的行为
 
