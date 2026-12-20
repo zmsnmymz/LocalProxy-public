@@ -16,6 +16,7 @@ internal sealed class StandardGrant
     internal int Relay,General,AI,Denied,RejectedHello;
     internal readonly bool Persistent;
     internal readonly AppOrigin? Lab;
+    internal readonly ClientPermit? Permit;
     readonly int port;
     readonly byte[] key;
     readonly object sync=new();
@@ -23,7 +24,9 @@ internal sealed class StandardGrant
     bool revoked;
     int pid;
     long started;
-    internal StandardGrant(EntryGate gate,bool remember,AppOrigin? lab,bool secure){
+    internal StandardGrant(EntryGate gate,bool remember,AppOrigin? lab,bool secure,ClientPermit? permit=null){
+        if(permit!=null)Require(secure&&lab!=null&&!remember&&permit.Origin==lab);
+        Permit=permit;
         if(secure)Identity=new();
         port=gate.Port;Persistent=remember;Lab=lab;
         key=SHA256.HashData(Encoding.ASCII.GetBytes(gate.Password));
@@ -33,7 +36,7 @@ internal sealed class StandardGrant
     internal bool Bind(int peer,int local){
         try{
             int owner=Owner(peer,local);
-            if(local!=port||owner<=0||owner==Environment.ProcessId)return false;
+            if(local!=port||owner<=0||owner==Environment.ProcessId||Permit!=null&&!Permit.Owns(owner))return false;
             using var p=Process.GetProcessById(owner);
             using var desktop=Process.GetCurrentProcess();
             long born=p.StartTime.ToFileTimeUtc();
@@ -55,7 +58,7 @@ internal sealed class StandardGrant
     internal void Filter(Block[]? rules){
         CancellationTokenSource[] close;
         lock(sync){
-            if(rules==null)revoked=true;
+            if(rules==null){revoked=true;Permit?.Revoke();}
             close=active.Where(pair=>rules==null||rules.Any(b=>b.Domain.Equals(pair.Value,StringComparison.OrdinalIgnoreCase)||
                 b.Kind=="suffix"&&pair.Value.EndsWith("."+b.Domain,StringComparison.OrdinalIgnoreCase))).Select(x=>x.Key).ToArray();
         }
@@ -78,13 +81,13 @@ internal sealed partial class Connection
     internal StandardGrant? Standard {get;private set;}
     internal object StandardStatus()=>Standard?.Snapshot(Gateway?.Standard!=null)??
         new{state="off",transport="off",oneProcess=true,scope="https_connect_443",applicationNative=false,fallback=false};
-    internal StandardGrant PermitStandard(bool secure=false){
+    internal StandardGrant PermitStandard(bool secure=false,ClientPermit? permit=null){
         var gate=Gateway??throw new InvalidOperationException();
         Require(Standard==null&&!Busy&&!Stopping&&(gate.Open||gate.AiOpen)&&Layout!=null&&
             Core?.Intact()==true&&Owner(gate.Port)==Environment.ProcessId);
         var fixture=Station?.Application;
         Require(Layout!.Policy.Test==(fixture!=null)&&Layout.Policy.Test==(Station!=null));
-        Standard=new(gate,Layout.Port>0&&AppKey!=null,fixture,secure);
+        Standard=new(gate,permit==null&&Layout.Port>0&&AppKey!=null,fixture,secure,permit);
         gate.Standard=Standard;return Standard;
     }
     internal void RevokeStandard(){

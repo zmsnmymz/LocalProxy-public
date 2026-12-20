@@ -9,5 +9,6 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms"/><Using Remove="System.Drawing"/>
     <ProjectReference Include="../Runtime/Runtime.csproj"/>
+    <Compile Include="../Cli/WinPac.cs;../Cli/PacFixture.cs" Link="Proxy/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

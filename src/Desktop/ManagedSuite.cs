@@ -30,7 +30,7 @@ public partial class Shell
         WaitForPaint();SaveScreen("v06-"+id,VisualTreeHelper.GetDpi(Root));
     }
     async Task ManagedSuite(string scenario="suite"){
-        Note("0.21.0 | isolated Windows WPF / signed loopback receipts | no real data");
+        Note("0.22.0 | isolated Windows WPF / signed loopback receipts | no real data");
         Require(manager.Lab&&manager.Store!.State=="ok"&&manager.Version==0&&manager.Records.Count==0);
         Note($"BEGIN {scenario} empty version=0 nodes=0 instance={manager.Instance}");
         bool all=scenario=="suite";

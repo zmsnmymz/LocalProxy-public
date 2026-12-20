@@ -69,7 +69,12 @@ internal sealed partial class Coordinator : IDisposable
         Version=Store!.Commit(Version,rows,g,ai,port,rules,op,verified);
         if(port!=Port)Link.RevokeStandard();
         Replace(rows,g,ai);Port=port;Rules=rules;available=Store.Available();
-        if(Link.Gateway is {} gate){gate.Blocks=rules;gate.Standard?.Filter(rules);gate.Edge?.Grant.Filter(rules);}
+        if(Link.Gateway is {} gate){
+            gate.Blocks=rules;
+            if(gate.Standard?.Permit?.RetireIfUnsafe(rules)==true)Link.RevokeStandard();
+            else gate.Standard?.Filter(rules);
+            gate.Edge?.Grant.Filter(rules);
+        }
         Batch=null;Last=Link.Active?"committed":"saved_offline";
     }
     internal bool Edit(List<LocalNode> rows,string? general,string? dedicated,int port){

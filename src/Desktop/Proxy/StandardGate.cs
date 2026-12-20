@@ -37,6 +37,10 @@ internal sealed partial class EntryGate
                 (lab==null||SessionFixture.Kind(host)!=""||host=="sub.ordinary.invalid")&&
                 (relay||verdict.Action is "general" or "dedicated"&&
                  routing.Policy.Decide(host,rules,routing.Dedicated.Length!=0).Action==verdict.Action);
+            // The isolated client needs both decisions. A DIRECT instruction here is
+            // never an invitation to dial for the application or try another path.
+            if(valid&&grant.Permit is {} permit)
+                valid=await permit.Allow(host,verdict.Action,ct);
             if(!valid){
                 Interlocked.Increment(ref grant.Denied);
                 await Send(app,"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",ct);return;
@@ -44,7 +48,8 @@ internal sealed partial class EntryGate
             int node=ai?Ai:General;
             void Current(){
                 ct.ThrowIfCancellationRequested();
-                Require((browser?window!.Attached:Standard==grant)&&Blocks==rules&&core.Intact()&&Owner(Port)==Environment.ProcessId&&
+                Require((browser?window!.Attached:Standard==grant)&&Blocks==rules&&
+                    (grant.Permit==null||grant.Permit.Owns(Owner(peer,Port)))&&core.Intact()&&Owner(Port)==Environment.ProcessId&&
                     (relay?Open||AiOpen:ai?AiOpen&&node==Ai:Open&&node==General));
             }
             if(!grant.Attach(flow,host))return;
