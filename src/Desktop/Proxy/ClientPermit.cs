@@ -10,19 +10,8 @@ using static DshProxy.Desktop.Proxy.Wire;
 
 namespace DshProxy.Desktop.Proxy;
 
-// One reviewed system curl child. The job has already verified its image
-// before this grant is bound while the primary thread is still suspended.
-internal sealed class ClientPermit(AppOrigin origin,ClientResolver resolver)
+internal static class ClientIdentity
 {
-    internal AppOrigin Origin=>origin;
-    Process? approved;
-    KernelJob? job;
-    long start;
-    volatile bool revoked;
-    internal int Refused;
-    internal bool ProfileWithdrawn{get;private set;}
-    internal readonly ConcurrentQueue<(string Host,string Windows,string Expected)> Choices=new();
-
     [DllImport("advapi32.dll",ExactSpelling=true)]
     static extern bool OpenProcessToken(SafeProcessHandle h,uint access,out SafeAccessTokenHandle token);
     [DllImport("advapi32.dll",ExactSpelling=true)]
@@ -38,7 +27,7 @@ internal sealed class ClientPermit(AppOrigin origin,ClientResolver resolver)
         Require(GetTokenInformation(t,10,out var info,size,out int bytes)&&bytes==size&&info.AuthenticationId!=0);
         return info.AuthenticationId;
     }
-    static bool SameLogin(Process child){
+    internal static bool SameLogin(Process child){
         using var self=Process.GetCurrentProcess();
         if(child.Id==self.Id||child.SessionId!=self.SessionId||
             !OpenProcessToken(child.SafeHandle,8,out var token))return false;
@@ -47,8 +36,23 @@ internal sealed class ClientPermit(AppOrigin origin,ClientResolver resolver)
         using(var other=new WindowsIdentity(token.DangerousGetHandle()))
             return user.User!=null&&other.User!=null&&user.User.Equals(other.User)&&Logon(user.AccessToken)==Logon(token);
     }
+}
+
+// One reviewed system curl child. The job has already verified its image
+// before this grant is bound while the primary thread is still suspended.
+internal sealed class ClientPermit(AppOrigin origin,ClientResolver resolver)
+{
+    internal AppOrigin Origin=>origin;
+    Process? approved;
+    KernelJob? job;
+    long start;
+    volatile bool revoked;
+    internal int Refused;
+    internal bool ProfileWithdrawn{get;private set;}
+    internal readonly ConcurrentQueue<(string Host,string Windows,string Expected)> Choices=new();
+
     internal void Approve(Process child,KernelJob owner){
-        Require(!revoked&&approved==null&&!child.HasExited&&SameLogin(child));
+        Require(!revoked&&approved==null&&!child.HasExited&&ClientIdentity.SameLogin(child));
         job=owner;
         start=child.StartTime.ToFileTimeUtc();
         Require(Interlocked.CompareExchange(ref approved,child,null)==null);
@@ -57,7 +61,7 @@ internal sealed class ClientPermit(AppOrigin origin,ClientResolver resolver)
         try{
             var p=Volatile.Read(ref approved);
             if(!revoked&&p!=null&&owner==p.Id&&!p.HasExited&&p.StartTime.ToFileTimeUtc()==start&&
-               SameLogin(p)&&!p.HasExited&&!revoked)return true;
+               ClientIdentity.SameLogin(p)&&!p.HasExited&&!revoked)return true;
         }catch(Exception e)when(e is InvalidOperationException or System.ComponentModel.Win32Exception or
             UnauthorizedAccessException or InvalidDataException or System.Security.SecurityException or ArgumentException){}
         Interlocked.Increment(ref Refused);

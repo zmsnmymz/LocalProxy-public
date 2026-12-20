@@ -10,8 +10,14 @@ namespace DshProxy.Desktop.Proxy;
 internal sealed partial class EntryGate
 {
     internal volatile StandardGrant? Standard;
+    internal Task ServeSession(SessionEntry entry,StandardGrant grant,string[] rows,Stream stream,int peer,
+        CancellationToken ct,CancellationToken budget){
+        Require(Applications==entry&&entry.Owns(grant,peer));
+        return ServeStandard(grant,rows,rows[0].Split(' '),stream,peer,ct,budget,entry);
+    }
+
     async Task ServeStandard(StandardGrant grant,string[] rows,string[] req,Stream app,int peer,
-        CancellationToken stopToken,CancellationToken budget){
+        CancellationToken stopToken,CancellationToken budget,SessionEntry? entry=null){
         using var flow=CancellationTokenSource.CreateLinkedTokenSource(stopToken);
         using var preparing=CancellationTokenSource.CreateLinkedTokenSource(flow.Token,budget);
         var ct=preparing.Token;
@@ -46,9 +52,11 @@ internal sealed partial class EntryGate
                 await Send(app,"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",ct);return;
             }
             int node=ai?Ai:General;
+            bool Approved()=>entry==null?(browser?window!.Attached:Standard==grant):
+                Applications==entry&&entry.Owns(grant,peer);
             void Current(){
                 ct.ThrowIfCancellationRequested();
-                Require((browser?window!.Attached:Standard==grant)&&Blocks==rules&&
+                Require(Approved()&&Blocks==rules&&
                     (grant.Permit==null||grant.Permit.Owns(Owner(peer,Port)))&&core.Intact()&&Owner(Port)==Environment.ProcessId&&
                     (relay?Open||AiOpen:ai?AiOpen&&node==Ai:Open&&node==General));
             }
@@ -88,7 +96,7 @@ internal sealed partial class EntryGate
                 // There is no hostname re-resolution at connect time. Never
                 // attempt another address, proxy, family or fallback on failure.
                 if(lab!=null)return await Connect(lab.NativePort,Environment.ProcessId,
-                    ()=>(browser?window!.Attached:Standard==grant)&&lab==grant.Lab,ct);
+                    ()=>Approved()&&lab==grant.Lab,ct);
                 var addresses=await Dns.GetHostAddressesAsync(host+".",ct);
                 var local=NetworkInterface.GetAllNetworkInterfaces().SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(x=>x.Address);
                 Require(SessionAddress.SafeSet(addresses,local));

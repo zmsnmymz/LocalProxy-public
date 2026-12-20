@@ -60,6 +60,7 @@ internal sealed partial class EntryGate
     internal string LastStep="";
     internal volatile bool Open;
     internal volatile EdgeWindow? Edge;
+    internal volatile SessionEntry? Applications;
     internal CurlAccess? Curl;
     internal void CancelCurl()=>Interlocked.Exchange(ref Curl,null)?.Stop();
     int checkPeer;
@@ -216,6 +217,7 @@ internal sealed partial class EntryGate
     }
     internal async Task Stop(){
         CancelCurl();Open=AiOpen=false;stop.Cancel();listener.Stop();
+        if(Applications is {} apps)await apps.DisposeAsync();
         await loop.ConfigureAwait(false);
         Task[] live;lock(clients)live=clients.ToArray();
         await Task.WhenAll(live).ConfigureAwait(false);stop.Dispose();

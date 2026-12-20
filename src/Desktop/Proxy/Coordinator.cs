@@ -74,6 +74,7 @@ internal sealed partial class Coordinator : IDisposable
             if(gate.Standard?.Permit?.RetireIfUnsafe(rules)==true)Link.RevokeStandard();
             else gate.Standard?.Filter(rules);
             gate.Edge?.Grant.Filter(rules);
+            gate.Applications?.Filter(rules);
         }
         Batch=null;Last=Link.Active?"committed":"saved_offline";
     }
@@ -144,6 +145,7 @@ internal sealed partial class Coordinator : IDisposable
         _=Link.CloseEdge();
         Link.RevokeStandard();
         Link.Gateway?.CancelCurl();
+        Link.Gateway?.Applications?.RevokeAll();
         grant=null;plans.Clear();epoch++;
         if(writing){
             CancelOperation("user_revoke");

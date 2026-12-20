@@ -11,7 +11,7 @@ namespace DshProxy.Desktop;
 public partial class Shell
 {
     async Task VerifyCoexistence(){
-        Note("0.22.0 | isolated native paths and explicit proxy | synthetic processes only");
+        Note("0.23.0 | isolated native paths and explicit proxy | synthetic processes only");
         Require(manager.Lab&&manager.Version==0);
         var ct=reviewToken;
         using var station=new LoopStation();station.Multi();
