@@ -5,7 +5,7 @@ using System.Text;
 Console.OutputEncoding = new UTF8Encoding(false);
 try
 {
-    if(OperatingSystem.IsWindows() && (args.FirstOrDefault()=="v2" || Path.GetFileName(Environment.ProcessPath)=="DshProxy.Mcp.exe"))
+    if(OperatingSystem.IsWindows() && (args.FirstOrDefault()=="v2" || string.Equals(Path.GetFileName(Environment.ProcessPath),"DshProxy.Mcp.exe",StringComparison.OrdinalIgnoreCase)))
         return await DshProxy.Cli.Manage.Run(args);
     string cmd = args.FirstOrDefault() ?? "demo";
     if(OperatingSystem.IsWindows()&&args is ["fetch"])return await DshProxy.Cli.AppFetch.Run();

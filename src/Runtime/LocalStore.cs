@@ -56,8 +56,8 @@ public sealed partial class LocalStore:IDisposable
     public int Missing{get;private set;}
     public StaticProfile Profile{get;private set;}=new(0,[],null,null,0,[]);
     public List<LocalNode> Items{get;private set;}=[];
-    public static string Home(bool lab)=>lab?Path.Combine(AppContext.BaseDirectory,".lab-v19"):
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2-19");
+    public static string Home(bool lab)=>lab?Path.Combine(AppContext.BaseDirectory,".lab-v20"):
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2-20");
     string FileAt(string name){
         var path=Path.Combine(directory,name);
         if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
@@ -65,10 +65,14 @@ public sealed partial class LocalStore:IDisposable
     }
     readonly bool isolated;
     public LocalStore(bool lab):this(lab,false){}
-    LocalStore(bool lab,bool previous,bool seven=false){
-        if(seven&&(!lab||!previous))throw new InvalidOperationException();
-        isolated=lab;legacy=previous;
-        var path=previous?(lab?Path.Combine(AppContext.BaseDirectory,seven?".legacy-v07":".legacy-v06"):
+    LocalStore(bool lab,bool previous,bool seven=false,bool nineteen=false){
+        if(seven&&(!lab||!previous)||nineteen&&(!previous||seven))throw new InvalidOperationException();
+        // Previous stores are opened exclusively and read-only. Unlike 0.6/0.7
+        // the 0.19 snapshot must pass the modern seal and entry-key checks.
+        isolated=lab;legacy=previous&&!nineteen;
+        var path=nineteen?(lab?Path.Combine(AppContext.BaseDirectory,".legacy-v19"):
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2-19")):
+            previous?(lab?Path.Combine(AppContext.BaseDirectory,seven?".legacy-v07":".legacy-v06"):
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2")):Home(lab);
         directory=Path.GetFullPath(path);
         if(directory.StartsWith(@"\\")||new DriveInfo(Path.GetPathRoot(directory)!).DriveType!=DriveType.Fixed)throw new IOException();
@@ -190,6 +194,37 @@ public sealed partial class LocalStore:IDisposable
            p.General!=null&&!p.Slots.Any(x=>x.Id==p.General&&!x.Dedicated)||
            p.Dedicated!=null&&!p.Slots.Any(x=>x.Id==p.Dedicated&&x.Dedicated))throw new InvalidDataException();
         Commit(0,source.Items.Select(x=>x with{Key=Request.Id()}).ToArray(),p.General,p.Dedicated,p.Port,p.Rules,Request.Id());
+    }
+    public void ImportNineteen(ExplicitPolicy policy){
+        if(legacy||isolated!=policy.Test||State!="ok"||Book.Head!=0||owned!=null||
+           Directory.EnumerateFileSystemEntries(directory).Any(f=>Path.GetFileName(f)!="writer.lock"))
+            throw new InvalidOperationException();
+        using var source=new LocalStore(isolated,true,nineteen:true);
+        var p=source.Profile;
+        var items=source.Items;
+        if(source.State!="ok"||source.accepted==null||p.Version<1||source.Book.Head!=p.Version||
+           source.Exists(Journal)||source.Exists(Stage)||source.Exists(Prepared)||
+           items.Count!=p.Slots.Length||items.Count!=source.Book.Vault.Count||
+           items.Any(x=>!Request.IsId(x.Id)||!Request.IsId(x.Key))||
+           items.Select(x=>x.Key).Distinct().Count()!=items.Count||
+           items.Select(x=>x.Value.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=items.Count||
+           items.Select(x=>x.Value.Variant()).Distinct().Count()!=items.Count||
+           p.Rules.Any(b=>!policy.Accept(b))||
+           (p.General==null?items.Any(x=>!x.Dedicated):!items.Any(x=>!x.Dedicated&&x.Id==p.General))||
+           (p.Dedicated==null?items.Any(x=>x.Dedicated):!items.Any(x=>x.Dedicated&&x.Id==p.Dedicated)))
+            throw new InvalidDataException();
+        // Keep the current committed files pinned while rechecking their digests.
+        // Never promote a pending write or consult an earlier revision.
+        FileStream Hold(string name)=>File.OpenRead(source.FileAt(name));
+        using var seal=Hold(Anchor);
+        using var index=Hold(Primary);
+        using var mirror=Hold(Backup);
+        using var current=Hold(Rev(p.Version));
+        if(source.Read<Seal>(Anchor)!=source.accepted||source.accepted.Index!=Digest(source.Bytes(Primary))||
+           source.accepted.Index!=Digest(source.Bytes(Backup))||source.accepted.Revision!=source.RevisionHash(p.Version)||
+           source.Newer(p.Version)||source.Exists(Journal)||source.Exists(Stage)||source.Exists(Prepared))
+            throw new InvalidDataException();
+        Commit(0,items.Select(x=>x with{Key=Request.Id()}).ToArray(),p.General,p.Dedicated,p.Port,p.Rules,Request.Id(),rotate:true);
     }
     public void ImportPrevious(ExplicitPolicy policy){
         if(Book.Head!=0||State!="ok"||isolated!=policy.Test)throw new InvalidOperationException();

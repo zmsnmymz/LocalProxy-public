@@ -12,7 +12,7 @@
     <EmbedUntrackedSources>false</EmbedUntrackedSources>
     <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
     <AppHostRelativeDotNet>runtime</AppHostRelativeDotNet>
-    <Version>0.19.0</Version>
+    <Version>0.20.0</Version>
     <RootNamespace>DshProxy.$(MSBuildProjectName)</RootNamespace>
   </PropertyGroup>
 </Project>

@@ -25,7 +25,7 @@ public sealed record Request(string Method, string RequestId, int? Version=null,
     public static string Id()=>Guid.NewGuid().ToString("N");
     public static bool IsId(string? value)=>value!=null&&value.Length is >0 and <=48&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
     public static string Reply(Request q,string code,object? data=null,string? instance=null,int version=0,int generation=0,string evidence="local",bool ok=true)
-        => Json(new{protocol=1,product="0.19.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
+        => Json(new{protocol=1,product="0.20.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
             observedAt=DateTimeOffset.UtcNow,evidence,ok,code,data});
     public static string Fail(Request q,string code)=>Reply(q,code,ok:false);
 }
@@ -42,24 +42,42 @@ public static class LocalBus
     internal static string Installed=>Path.GetDirectoryName(typeof(LocalBus).Assembly.Location)??throw new UnauthorizedAccessException();
     static string Name(bool lab){
         using var user=WindowsIdentity.GetCurrent();
-        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v19-test/"+Installed.ToUpperInvariant() :"/v19-personal");
+        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v20-test/"+Installed.ToUpperInvariant() :"/v20-personal");
         return "DshProxy.V2.1."+Convert.ToHexString(SHA256.HashData(Utf.GetBytes(key)))[..28];
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    readonly record struct FileIdentity(ulong Volume,ulong Low,ulong High);
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    static extern bool GetFileInformationByHandleEx(SafeFileHandle file,int kind,out FileIdentity info,uint bytes);
+    static FileIdentity Identity(SafeFileHandle handle){
+        const int FileIdInfo=18;
+        if(!GetFileInformationByHandleEx(handle,FileIdInfo,out var id,(uint)Marshal.SizeOf<FileIdentity>())||
+           (id.Low==0&&id.High==0))throw new UnauthorizedAccessException();
+        return id;
     }
     static Caller Identify(int pid,bool server){
         using var p=Process.GetProcessById(pid);
         var exe=p.MainModule?.FileName??"";
         if(p.HasExited||p.SessionId!=DesktopSession)throw new UnauthorizedAccessException();
-        if(!string.Equals(Path.GetDirectoryName(exe),Installed,StringComparison.OrdinalIgnoreCase)){
+        var born=p.StartTime.ToFileTimeUtc();
+        var leaf=Path.GetFileName(exe);
+        bool Is(string expected)=>leaf.All(char.IsAscii)&&leaf.Equals(expected,StringComparison.OrdinalIgnoreCase);
+        var expected=server?(Is("DshProxy.exe")?"DshProxy.exe":null):
+            Is("DshProxy.Cli.exe")?"DshProxy.Cli.exe":Is("DshProxy.Mcp.exe")?"DshProxy.Mcp.exe":null;
+        if(expected==null||!string.Equals(Path.GetDirectoryName(exe),Installed,StringComparison.OrdinalIgnoreCase)){
             if(server)throw new UnauthorizedAccessException();
-            // Not an installed management client. Only the authenticated
-            // application-route query is accepted from this role.
-            return new("application",pid,p.StartTime.ToFileTimeUtc());
+            // Uninstalled callers only get the authenticated application route.
+            return new("application",pid,born);
         }
-        string role=Path.GetFileName(exe) switch {
-            "DshProxy.exe" when server=>"desktop","DshProxy.Cli.exe" when !server=>"cli",
-            "DshProxy.Mcp.exe" when !server=>"mcp", _ when !server=>"application", _=>throw new UnauthorizedAccessException()
-        };
-        return new(role,pid,p.StartTime.ToFileTimeUtc());
+        // A launcher can change case. This must still name the same installed
+        // file, including on a volume with case-sensitive directories.
+        var canonical=Path.Combine(Installed,expected);
+        if((File.GetAttributes(exe)|File.GetAttributes(canonical)).HasFlag(FileAttributes.ReparsePoint))
+            throw new UnauthorizedAccessException();
+        using var image=File.OpenHandle(exe,FileMode.Open,FileAccess.Read,FileShare.Read);
+        using var installed=File.OpenHandle(canonical,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(Identity(image)!=Identity(installed)||p.HasExited)throw new UnauthorizedAccessException();
+        return new(server?"desktop":expected=="DshProxy.Cli.exe"?"cli":"mcp",pid,born);
     }
     static async Task Write(Stream stream,string value,CancellationToken ct){
         var b=Utf.GetBytes(value);

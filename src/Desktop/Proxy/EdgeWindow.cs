@@ -36,6 +36,7 @@ internal sealed class EdgeWindow
     bool? gone,removed;
     internal volatile string State="starting";
     internal string? Issue;
+    internal EdgeStartFailure? Failure;
     internal bool Attached=>!stop.IsCancellationRequested&&gate.Edge==this;
     internal EdgeWindow(EntryGate gate,int sequence,Action<EdgeWindow> changed,AppOrigin? lab){
         this.gate=gate;this.sequence=sequence;this.changed=changed;
@@ -174,7 +175,8 @@ internal sealed class EdgeWindow
         rejected=unauthorized+invalid+Grant.Denied+Grant.RejectedHello,unauthorized,invalid,
         policyDenied=Grant.Denied,invalidHello=Grant.RejectedHello,errors,authorized,homeDelivered=home,
         relay=Relay.Snapshot(),general=General.Snapshot(),dedicated=Dedicated.Snapshot(),
-        processGone=gone,profileRemoved=removed,issue=Issue,fallback=false,applicationNative=false,
+        processGone=gone,profileRemoved=removed,issue=Issue,build=browser?.Build,
+        launchIssue=Failure?.Reason,nativeError=Failure?.Native,fallback=false,applicationNative=false,
         scope=browser==null?"synthetic_curl":"owned_edge",replyBasis="target_tls_bytes",pageSuccess="unknown"
     };
     internal Task Close(string? problem=null)=>closing??=Finish(problem);
@@ -208,9 +210,9 @@ internal sealed partial class Connection
     object? previousEdge;
     internal string? EdgeIssue {get;private set;}
     internal object EdgeStatus()=>Gateway?.Edge?.Status()??previousEdge??new{
-        state="off",sessions=0,generation=0,networkGenerations=0,active=0,rejected=0,authorized=0,homeDelivered=0,
+        state=EdgeIssue==null?"off":"failed",sessions=edgeSessions,generation=edgeSessions,networkGenerations=0,active=0,rejected=0,authorized=0,homeDelivered=0,
         unauthorized=0,invalid=0,policyDenied=0,invalidHello=0,errors=0,processGone=(bool?)null,profileRemoved=(bool?)null,
-        issue=(string?)null,scope="off",
+        issue=EdgeIssue,build=(string?)null,launchIssue=EdgeIssue,nativeError=(int?)null,scope="off",
         relay=new EdgeCounter().Snapshot(),general=new EdgeCounter().Snapshot(),dedicated=new EdgeCounter().Snapshot(),
         fallback=false,applicationNative=false,replyBasis="target_tls_bytes",pageSuccess="unknown"};
     internal async Task<EdgeWindow> OpenEdge(bool fixture){
@@ -225,10 +227,20 @@ internal sealed partial class Connection
             }
             Changed?.Invoke();
         }
-        var window=new EdgeWindow(gate,edgeSessions+1,OnChange,origin);
+        EdgeWindow window;
+        try{window=new EdgeWindow(gate,edgeSessions+1,OnChange,origin);}
+        catch{
+            EdgeIssue="entry_setup";
+            previousEdge=null;
+            Changed?.Invoke();
+            throw;
+        }
         edgeSessions++;gate.Edge=window;EdgeIssue=null;previousEdge=null;
         try{window.Start();Changed?.Invoke();return window;}
-        catch{await window.Close("launch_failed");throw;}
+        catch(Exception e){
+            window.Failure=e as EdgeStartFailure??new EdgeStartFailure("process_setup");
+            await window.Close(window.Failure.Reason);throw;
+        }
     }
     internal Task CloseEdge()=>Gateway?.Edge?.Close()??Task.CompletedTask;
 }

@@ -30,7 +30,7 @@ internal static class Manage
 
     public static async Task<int> Run(string[] args){
         bool lab=args.Contains("--lab");
-        bool bridge=Path.GetFileName(Environment.ProcessPath)=="DshProxy.Mcp.exe";
+        bool bridge=string.Equals(Path.GetFileName(Environment.ProcessPath),"DshProxy.Mcp.exe",StringComparison.OrdinalIgnoreCase);
         var rest=args.Where(x=>x!="--lab"&&x!="--json").ToArray();
         if(bridge){
             if(rest.Length!=0)return 2;

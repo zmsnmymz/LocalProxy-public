@@ -89,9 +89,13 @@ internal sealed partial class Coordinator : IDisposable
         try{Store.ImportSevenLab(Policy);Reload();Batch=null;Revoke();Last="saved_offline";Changed?.Invoke();return true;}
         catch{return false;}
     }
-    internal bool ImportPrevious(){
+    internal bool ImportPrevious(bool nineteen=false){
         if(Busy||Editing||Link.Active||Version!=0||Records.Count!=0||Store==null)return false;
-        try{Store.ImportPrevious(Policy);Reload();Batch=null;Revoke();Last="saved_offline";Changed?.Invoke();return true;}
+        try{
+            if(nineteen)Store.ImportNineteen(Policy);
+            else Store.ImportPrevious(Policy);
+            Reload();Batch=null;Revoke();Last="saved_offline";Changed?.Invoke();return true;
+        }
         catch{return false;}
     }
     internal bool Recover(){

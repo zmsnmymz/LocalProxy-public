@@ -26,8 +26,8 @@ internal sealed partial class KernelJob:IDisposable
         IntPtr environment,string dir,ref StartInfo si,out Child child);
     [DllImport("kernel32")]static extern IntPtr CreateJobObjectW(IntPtr unused,IntPtr name);
     [DllImport("kernel32")]static extern bool SetInformationJobObject(IntPtr job,int type,byte[] data,int length);
-    [DllImport("kernel32")]static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
-    [DllImport("kernel32")]static extern uint ResumeThread(IntPtr thread);
+    [DllImport("kernel32",SetLastError=true)]static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32",SetLastError=true)]static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32")]static extern bool TerminateProcess(IntPtr process,uint code);
     [DllImport("kernel32")]static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32")]static extern bool InitializeProcThreadAttributeList(nint list,int n,int flags,ref nuint bytes);
@@ -35,7 +35,7 @@ internal sealed partial class KernelJob:IDisposable
     [DllImport("kernel32")]static extern void DeleteProcThreadAttributeList(nint list);
     [DllImport("kernel32")]static extern bool SetHandleInformation(nint h,int mask,int flags);
     [DllImport("kernel32",CharSet=CharSet.Unicode)]static extern SafeFileHandle CreateFileW(string path,uint access,uint sharing,nint attr,uint create,uint flags,nint templateFile);
-    [DllImport("kernel32",CharSet=CharSet.Unicode)]static extern bool QueryFullProcessImageNameW(nint process,uint flags,StringBuilder name,ref int length);
+    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]static extern bool QueryFullProcessImageNameW(nint process,uint flags,StringBuilder name,ref int length);
     nint handle;
     public KernelJob(){
         if(!Environment.Is64BitProcess || !OperatingSystem.IsWindows())throw new PlatformNotSupportedException();

@@ -20,8 +20,10 @@ public partial class Shell
             line.StartsWith("MCP ",StringComparison.Ordinal)&&line!="MCP EOF exit=0"))return;
         journal.WriteLine(line);
     }
-    static Process LaunchTool(bool mcp,params string[] args){
-        var start=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,mcp?"DshProxy.Mcp.exe":"DshProxy.Cli.exe")){
+    bool lowerTool;
+    Process LaunchTool(bool mcp,params string[] args){
+        var file=mcp?"DshProxy.Mcp.exe":"DshProxy.Cli.exe";
+        var start=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,lowerTool?file.ToLowerInvariant():file)){
             UseShellExecute=false,StandardOutputEncoding=new System.Text.UTF8Encoding(false,true),StandardInputEncoding=new System.Text.UTF8Encoding(false),CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
         if(!mcp){start.ArgumentList.Add("v2");start.ArgumentList.Add("--json");}
         start.ArgumentList.Add("--lab");
@@ -84,11 +86,11 @@ public partial class Shell
     internal async Task VerifyShared(string flag){
         Directory.CreateDirectory(captureDir);
         using var log=new StreamWriter(Path.Combine(captureDir,flag[2..]+".log")){AutoFlush=true};
-        journal=log;countsOnly=flag=="--v19-chain"||flag.StartsWith("--v18-",StringComparison.Ordinal);
+        journal=log;countsOnly=flag is "--v19-chain" or "--v20-bus"||flag.StartsWith("--v18-",StringComparison.Ordinal);
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(180));reviewToken=timeout.Token;
         EnableTray(false);ShowInTaskbar=false;ShowActivated=false;
         WindowStartupLocation=WindowStartupLocation.Manual;Left=-24400;Top=-24400;
-        if(flag!="--v19-chain")Show();
+        if(flag is not ("--v19-chain" or "--v20-bus"))Show();
         if(countsOnly){
             CheckProductLabels();
             Note($"PASS product={ProductVersion} title=matched sidebar=matched");
@@ -97,7 +99,8 @@ public partial class Shell
         if(flag!="--v06-first"){
             ActivateOwner(true);
             try{
-                if(flag=="--v19-chain")await VerifyEdgeChain();
+                if(flag=="--v20-bus")await VerifyBus();
+                else if(flag=="--v19-chain")await VerifyEdgeChain();
                 else if(flag is "--v17-standard" or "--v18-secure")await VerifyStandard(flag=="--v18-secure");
                 else if(flag is "--v18-client" or "--v18-port" or "--v18-revoke")await VerifyStandardClient(flag,true);
                 else if(flag is "--v17-client" or "--v17-port" or "--v17-revoke")await VerifyStandardClient(flag);

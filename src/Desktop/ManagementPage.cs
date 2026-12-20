@@ -93,10 +93,16 @@ public partial class Shell
             Add(offline,"恢复可用配置",()=>Alert(manager.Store!.State=="index_damaged"?"仅恢复当前提交的加密副本。被占用或缺少可信副本时会停止。":"恢复会替换当前节点和规则，移除该版本没有的节点。失效的密钥不会恢复。","确认恢复",()=>{
                 manager.Recover();Nav.SelectedIndex=0;PaintPage();
             })).Name="RestoreProfile";
-            if(manager.Version==0&&manager.Records.Count==0)
+            if(manager.Version==0&&manager.Records.Count==0){
+                Add(offline,"从 0.19.0 导入已保存资料",()=>Alert("请先退出旧版。仅导入同一账户当前保存的节点、分组、端口与规则，旧资料不变。应用密码将更换，不继承授权，也不会自动连接。","确认导入",()=>{
+                    if(!manager.ImportPrevious(nineteen:true))
+                        Alert("导入未完成。请确认旧版已退出、保存的资料完整且新版资料库为空。可在旧版检查恢复后重试。","知道了",()=>{});
+                    else Alert("已导入，仍处于断开状态。连接后请在其他已配置的应用中更新代理密码。","知道了",()=>{Nav.SelectedIndex=0;PaintPage();});
+                })).Name="ImportNineteen";
                 Add(offline,"从 0.6.0 复制已保存资料",()=>Alert("请先自行退出旧版。只从同一账户的 0.6.0 当前有效版本复制节点、分组、端口与规则。旧目录保持原样，授权不继承。","确认复制",()=>{
                     if(!manager.ImportPrevious())Alert("未复制。请确认旧版已退出、有有效资料，并且凭据完好。","知道了",()=>{});
                 }));
+            }
             var port=Card("本机端口","可选 20000 至 65535，0 表示每次随机。固定端口配合保存的节点会加密保留应用密码，重连不用重新填写。端口被占用时停止连接，不自动换端口。");
             if(manager.Port!=0&&manager.Records.Any(n=>n.Remember)){
                 Add(port,"更换应用密码",()=>Alert("原密码将失效。请在用到此入口的应用里更新密码。","确认更换",()=>{
