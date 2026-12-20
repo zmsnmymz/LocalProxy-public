@@ -37,6 +37,8 @@ try
     var router = new Router(p);
     switch(cmd)
     {
+        case "pac-rehearsal" when args.Length==1&&OperatingSystem.IsWindows():
+            return await DshProxy.Cli.PacRehearsal.Run(p);
         case "lease-loopback" when args.Length==1:
             using(var stop=new CancellationTokenSource(TimeSpan.FromSeconds(16)))
                 await DshProxy.Cli.LeaseExperiment.Run(stop.Token);
@@ -118,7 +120,7 @@ try
             Console.WriteLine(run);
             return cells.Any(c=>c.Category=="未解释偏差") || explicitRows.Contains("未解释偏差") ? 3 : 0;
         default:
-            Console.WriteLine("baseline | evidence | experiment | lease-loopback | game-check --pid PID[:UTC_TICKS] [--entry PORT:PID:UTC_TICKS] [--samples 1..5] | demo | generate | replay | diagnose | observe [1-60] [--inventory] | drill | explain <主机或别名> [--strict] [--phone|--explicit [--aria2]] [--local-down|--upstream-down]");
+            Console.WriteLine("baseline | evidence | experiment | pac-rehearsal | lease-loopback | game-check --pid PID[:UTC_TICKS] [--entry PORT:PID:UTC_TICKS] [--samples 1..5] | demo | generate | replay | diagnose | observe [1-60] [--inventory] | drill | explain <主机或别名> [--strict] [--phone|--explicit [--aria2]] [--local-down|--upstream-down]");
             return 2;
     }
     return 0;

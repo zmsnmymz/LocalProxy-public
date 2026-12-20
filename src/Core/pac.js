@@ -59,11 +59,13 @@ function FindProxyForURL(url, host) {
   a=h.split(".");
   for(i=0;i<a.length;i++) if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(a[i])) return BLOCK;
   if (h==="localhost" || h==="local" || h==="lan" || dnsDomainIs(h,".local") || dnsDomainIs(h,".lan")) return "DIRECT";
+  if (typeof STRICT_NAME!=="undefined" && a.length===1) return BLOCK;
   for(i=0;i<RULES.length;i++) {
     rule=RULES[i];
     for(j=0;j<rule[1].length;j++) {
       d=rule[1][j];
       if (h===d || (!rule[0] && dnsDomainIs(h,"."+d))) {
+        if (rule[2]==="B") return BLOCK;
         return rule[2]==="P" ? ONLY : rule[2]==="D" ? "DIRECT" : FALLBACK;
       }
     }

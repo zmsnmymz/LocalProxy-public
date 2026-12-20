@@ -11,6 +11,7 @@ public static class Compiler
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     });
+    internal static string PacBody=>Template.Value;
     public static string Endpoint(Entry entry) => entry == Entry.Phone ? "192.0.2.25:49191" : "127.0.0.1:49191";
     public static string Script(Policy policy, Entry entry, Mode mode)
     {

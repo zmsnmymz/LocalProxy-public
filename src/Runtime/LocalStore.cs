@@ -56,8 +56,8 @@ public sealed partial class LocalStore:IDisposable
     public int Missing{get;private set;}
     public StaticProfile Profile{get;private set;}=new(0,[],null,null,0,[]);
     public List<LocalNode> Items{get;private set;}=[];
-    public static string Home(bool lab)=>lab?Path.Combine(AppContext.BaseDirectory,".lab-v20"):
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2-20");
+    public static string Home(bool lab)=>lab?Path.Combine(AppContext.BaseDirectory,".lab-v21"):
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2-21");
     string FileAt(string name){
         var path=Path.Combine(directory,name);
         if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException();

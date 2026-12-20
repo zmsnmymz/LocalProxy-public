@@ -1,4 +1,4 @@
-# LocalProxy 0.20.0 审阅指南
+# LocalProxy 0.21.0 审阅指南
 
 先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
 
@@ -23,6 +23,7 @@
 - 0.18.0 · [代理身份](src/Desktop/Proxy/ProxyIdentity.cs) · [客户端提示](src/Core/EntryCare.cs) · [状态测试](tests/Specs/EntryCareTests.cs)。客户端需验证独立证书和公钥，禁用自动回退。服务端无法确认客户端是否实际执行了校验。
 - 0.19.0 · [独立窗口](src/Desktop/EdgeCard.cs) · [进程归属](src/Desktop/Proxy/EdgeProcess.cs) · [请求与计数](src/Core/EdgeConnect.cs)。入口收到目标返回的字节可能只是 TLS 警报，不能据此认定页面成功。
 - 0.20.0 · [版本配对](src/Core/EdgePair.cs) · [进程核对](src/Runtime/LocalBus.cs) · [资料导入](src/Runtime/LocalStore.cs)
+- 0.21.0 · [预演入口](src/Cli/PacRehearsal.cs) · [Windows 解析](src/Cli/WinPac.cs) · [接收端验证](src/Cli/WinPacTransport.cs)
 
 ## 容易混淆的行为
 

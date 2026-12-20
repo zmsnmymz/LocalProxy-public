@@ -20,6 +20,8 @@ public sealed class AppPolicy(Policy source,bool lab=false)
     }
     readonly ExplicitPolicy entry=new(source,lab);
     public string Revision {get;}="app1-"+source.Version(Mode.Strict);
+    internal static bool Native(Rule r)=>r.Desktop==Pac.D||r.Core is Route.Direct or Route.Download||
+        r.Id is "DL" or "DL-EDGE" or "DL-CN" or "DL-LOCAL" or "DL-SUB";
     public Verdict Decide(string? domain,IEnumerable<Block> blocks,bool general,bool dedicated){
         if(!ExplicitPolicy.Valid(domain))return new("reject","unsupported","invalid");
         string host=domain!.ToLowerInvariant();
@@ -33,8 +35,7 @@ public sealed class AppPolicy(Policy source,bool lab=false)
         if(entry.IsPrivate(host))return entry.Decide(host,[],dedicated);
         var r=source.Match(Host.Parse(entry.RuleHost(host)));
         if(r.Core==Route.Dedicated||r.Desktop==Pac.P)return new("reject","unconfirmed_protection","policy");
-        if(r.Desktop==Pac.D||r.Core is Route.Direct or Route.Download||
-           r.Id is "DL" or "DL-EDGE" or "DL-CN" or "DL-LOCAL" or "DL-SUB")
+        if(Native(r))
             return new("native",r.Id,r.Steam?"steam":"classified");
         var allowed=entry.Decide(host,[],dedicated);
         if(allowed.Action!="general")return new("reject",allowed.Rule,allowed.Category);
