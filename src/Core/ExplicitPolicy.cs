@@ -7,11 +7,13 @@ public sealed class ExplicitPolicy
     public const string Download="download.invalid";
     public const string Ordinary="ordinary.invalid", Private="service.ai.invalid", Similar="service.ai.invalid.other.invalid";
     public static readonly string[] FixtureHosts=[Ordinary,Private,Similar,"store.steampowered.com.invalid","cdn.steamcontent.com.invalid","sub.ordinary.invalid","probe.invalid",Download];
+    readonly Policy source;
+    public AppPolicy Application()=>new(source,Test);
     readonly string[] protectedNames;
     readonly Rule[] rules;
     public bool Test {get;}
     public ExplicitPolicy(Policy policy,bool lab){
-        Test=lab;
+        source=policy;Test=lab;
         protectedNames=lab?[..Policy.Protected,"ai.invalid"]:Policy.Protected;
         rules=policy.Rules.OrderBy(r=>r.Priority).ToArray();
     }

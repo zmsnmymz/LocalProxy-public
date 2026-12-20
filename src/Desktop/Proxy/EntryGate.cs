@@ -38,7 +38,7 @@ internal static class ClientWire
     }
 }
 internal sealed class EntryOccupied():Exception("固定端口被占用，本次没有连接。请确认旧入口已退出，或到设置更换端口并更新应用里的代理地址。");
-internal sealed class EntryGate
+internal sealed partial class EntryGate
 {
     readonly TcpListener listener;
     readonly SwitchCore core;
@@ -108,7 +108,7 @@ internal sealed class EntryGate
         async Task SampleOnce(bool first){
             if(!first)await Task.Delay(Coexistence.IntervalMs,stop.Token);
             stop.Token.ThrowIfCancellationRequested();
-            Coexist.Refresh(Port,Meter);
+            Coexist.Refresh(Port,Meter,Standard?.Local);
         }
         var sample=Task.Run(()=>SampleOnce(true));
         try{
@@ -156,6 +156,11 @@ internal sealed class EntryGate
             var ticket=Volatile.Read(ref Curl);
             bool Auth(string basic)=>auth.Length==1&&CryptographicOperations.FixedTimeEquals(
                 Encoding.ASCII.GetBytes(auth[0][20..].Trim()),Encoding.ASCII.GetBytes("Basic "+basic));
+            // A separate, opt-in credential is never treated as ordinary or as a probe.
+            if(Standard is {} grant&&Auth(grant.Basic)&&grant.Bind(peer,Port)){
+                await ServeStandard(grant,rows,req,client,peer,ct,budget);
+                return;
+            }
             bool batch=ticket!=null&&Auth(ticket.Basic)&&ticket.Owns(peer,Port);
             LastStep="auth";if(!batch&&!Auth(Basic)){
                 Meter.Error("auth");await Send(app,"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"DshProxy\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",budget);return;

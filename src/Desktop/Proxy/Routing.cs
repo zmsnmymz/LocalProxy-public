@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 namespace DshProxy.Desktop.Proxy;
 
 internal sealed record Routing(ExplicitPolicy Policy,int[] Dedicated,int Ai,int Port,Block[] Blocks,Dictionary<string,int>? Ports){
+    internal AppPolicy Application {get;}=Policy.Application();
     internal string FixtureName(string name)=>Ports!=null&&Ports.ContainsKey(name)?name:SessionFixture.Carrier(name);
     internal string Map(string name)=>Ports==null?name+":443":"127.0.0.1:"+Ports[FixtureName(name)];
 }
@@ -14,6 +15,9 @@ internal sealed class Meter
     long up,down;
     readonly DateTimeOffset start=DateTimeOffset.UtcNow;
     string? last;
+    internal void Prefix(int count)=>Interlocked.Add(ref up,count);
+    internal long Upload=>Interlocked.Read(ref up);
+    internal long Download=>Interlocked.Read(ref down);
     internal int[] AuthenticatedPeers()=>flows.Values.Where(x=>x.Peer>0).Select(x=>x.Peer).ToArray();
     public int Begin(int n,bool ai,bool checking,int peer=0){
         int id=Interlocked.Increment(ref counter);

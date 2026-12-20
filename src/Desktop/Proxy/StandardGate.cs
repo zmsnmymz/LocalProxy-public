@@ -1,0 +1,103 @@
+using DshProxy.Core;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using static DshProxy.Desktop.Proxy.Wire;
+
+namespace DshProxy.Desktop.Proxy;
+internal sealed partial class EntryGate
+{
+    internal volatile StandardGrant? Standard;
+    async Task ServeStandard(StandardGrant grant,string[] rows,string[] req,TcpClient client,int peer,
+        CancellationToken stopToken,CancellationToken budget){
+        using var flow=CancellationTokenSource.CreateLinkedTokenSource(stopToken);
+        using var preparing=CancellationTokenSource.CreateLinkedTokenSource(flow.Token,budget);
+        var ct=preparing.Token;
+        int id=0;
+        Meter? meter=null;
+        PathWindow.Exchange? exchange=null;
+        try{
+            var app=client.GetStream();
+            var routing=core.Routing??throw new InvalidDataException();
+            string authority=req.Length==3?req[1]:"";
+            var h=Host.Parse(authority);
+            string host=h.Name??"";
+            var lab=grant.Lab;
+            int targetPort=lab?.NativePort??443;
+            var rules=Blocks;
+            var verdict=routing.Application.DecideStandard(host,rules,Open&&General>=0,AiOpen&&Ai>=0);
+            bool relay=verdict.Action=="relay",ai=verdict.Action=="dedicated";
+            bool valid=ExplicitRequest.Valid(rows)&&h.Kind==HostKind.Domain&&h.Port==targetPort&&
+                authority.Equals(host+":"+targetPort,StringComparison.OrdinalIgnoreCase)&&
+                routing.Policy.Test==(lab!=null)&&(routing.Ports!=null)==(lab!=null)&&
+                (lab==null||SessionFixture.Kind(host)!=""||host=="sub.ordinary.invalid")&&
+                (relay||verdict.Action is "general" or "dedicated"&&
+                 routing.Policy.Decide(host,rules,routing.Dedicated.Length!=0).Action==verdict.Action);
+            if(!valid){
+                Interlocked.Increment(ref grant.Denied);
+                await Send(app,"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",ct);return;
+            }
+            int node=ai?Ai:General;
+            void Current(){
+                ct.ThrowIfCancellationRequested();
+                Require(Standard==grant&&Blocks==rules&&core.Intact()&&Owner(Port)==Environment.ProcessId&&
+                    (relay?Open||AiOpen:ai?AiOpen&&node==Ai:Open&&node==General));
+            }
+            if(!grant.Attach(flow,host))return;
+            Current();
+            await Send(app,"HTTP/1.1 200 Connection established\r\n\r\n",ct);
+            byte[] hello;
+            try{hello=await HelloReader.Capture(app,host,ct);}
+            catch(Exception e)when(e is AuthenticationException or IOException or InvalidDataException){
+                Interlocked.Increment(ref grant.RejectedHello);return;
+            }
+            Current();
+            using var upstream=relay?await Relay():await core.Dial(routing.Map(host),ct);
+            Current();
+            var remote=upstream.GetStream();
+            meter=relay?grant.Local:Meter;
+            if(relay){
+                id=meter.Begin(-1,false,false,peer);
+                Interlocked.Increment(ref grant.Relay);
+            }
+            else{
+                if(ai)Interlocked.Increment(ref grant.AI);
+                else Interlocked.Increment(ref grant.General);
+                id=Meter.Begin(node,ai,false,peer);
+                exchange=new(ai?PrivateWindow:OrdinaryWindow);
+                exchange.Seen(true);
+            }
+            await remote.WriteAsync(hello,ct);
+            meter.Prefix(hello.Length);
+            var up=meter.Pump(app,remote,true,flow.Token,exchange);
+            var down=meter.Pump(remote,app,false,flow.Token,exchange);
+            await Task.WhenAny(up,down);flow.Cancel();
+            await Task.WhenAll(up,down);
+
+            async Task<TcpClient> Relay(){
+                // There is no hostname re-resolution at connect time. Never
+                // attempt another address, proxy, family or fallback on failure.
+                if(lab!=null)return await Connect(lab.NativePort,Environment.ProcessId,
+                    ()=>Standard==grant&&lab==grant.Lab,ct);
+                var addresses=await Dns.GetHostAddressesAsync(host+".",ct);
+                var local=NetworkInterface.GetAllNetworkInterfaces().SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(x=>x.Address);
+                Require(SessionAddress.SafeSet(addresses,local));
+                Current();
+                var socket=new TcpClient(addresses[0].AddressFamily);
+                try{
+                    await socket.ConnectAsync(addresses[0],443,ct);
+                    return socket;
+                }catch{socket.Dispose();throw;}
+            }
+        }catch(Exception e)when(e is IOException or SocketException or OperationCanceledException or UnauthorizedAccessException or
+            ObjectDisposedException or InvalidDataException or InvalidOperationException or AuthenticationException or
+            NetworkInformationException or ArgumentException or NotSupportedException){ }
+        finally{
+            if(id!=0)meter!.End(id);
+            exchange?.End();
+            grant.End(flow);
+        }
+    }
+}

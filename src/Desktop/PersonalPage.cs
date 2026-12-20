@@ -90,9 +90,19 @@ public partial class Shell
             if(!manager.Lab&&!synthetic&&manager.Attached)AllowCurlList(app);
             Add(app,"复制代理地址",()=>{try{Clipboard.SetText(gate.Address);Footer.Text="已复制地址，未包含密码。";}catch{Footer.Text="复制失败，请手动填写上面的地址。";}});
             Add(app,manager.Port!=0&&manager.Records.Any(n=>n.Remember)?"查看应用密码":"查看本次密码",()=>ShowPassword(gate));
+            if(!manager.Lab&&!synthetic&&manager.Attached){
+                if(gate.Standard is {} permission){
+                    Add(app,"查看自动分流密码",()=>ShowPassword(gate,permission));
+                    Add(app,"撤销自动分流",()=>{link.RevokeStandard();PaintPage();});
+                }else Add(app,"为一个应用开启自动分流",()=>OpenStandard(gate));
+            }
             if(!synthetic&&gate.Open)Add(app,"验证目标",()=>Confirm(link.Ready)).ToolTip="确认后仅访问 example.com";
             if(index==1)Add(app,"断开",async ()=>await StopSession());
             if(index==0)Card("切换只影响新连接","旧连接可能继续走原来的线路。验证需要你确认，目标可达也无法独立证明公网出口。\n没有就绪的 AI 专用组时，受保护目标会被拒绝。");
+        }
+        if(!link.Active&&link.Standard!=null&&!manager.Lab&&!synthetic){
+            var paused=Card("自动分流已暂停","本次桌面会话内，原应用在相同的固定端口重新连接后可以继续使用。");
+            Add(paused,"撤销自动分流",()=>{link.RevokeStandard();PaintPage();});
         }
         if(index==1 || !link.Active){
             var list=Card(personal.Count==0?"添加第一条线路":"Hysteria2 线路",
@@ -134,16 +144,25 @@ public partial class Shell
         catch{setup="未能安装。请核对独立副本的版本与摘要，确认便携目录可写，原有文件不会被覆盖。";}
         PaintPage();
     }
-    void ShowPassword(EntryGate gate){
+    void OpenStandard(EntryGate gate){
+        if(manager.Lab||!manager.Attached||manager.Busy||manager.Editing||!manager.CanManage()||gate!=link.Gateway)return;
+        if(MessageBox.Show(this,"在一个支持认证代理的应用里填此地址、用户名 v2-auto 与单独密码。\n原生规则将由本机代理代连。加速器和游戏请继续保持原路。\n仅绑定首次认证的进程，重启应用或退出桌面后需重新授权。是否开启？",
+            "应用自动分流",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        try{
+            if(manager.Busy||manager.Editing||!manager.CanManage()||gate!=link.Gateway||manager.Store?.Blocked!=false)return;
+            var grant=link.PermitStandard();PaintPage();ShowPassword(gate,grant);
+        }catch{Footer.Text="未开启自动分流。请确认会话正常并重试。";}
+    }
+    void ShowPassword(EntryGate gate,StandardGrant? grant=null){
         if((!gate.Open&&!gate.AiOpen)||gate!=link.Gateway)return;
         var pane=new StackPanel{Margin=new Thickness(22)};
-        var dialog=new Window{Owner=this,Title="应用代理密码",Width=475,Height=203,Background=(Brush)FindResource("Panel"),Content=pane,
+        var dialog=new Window{Owner=this,Title=grant==null?"应用代理密码":"单应用自动分流 · 用户名 v2-auto",Width=475,Height=203,Background=(Brush)FindResource("Panel"),Content=pane,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
         var text=new TextBlock{FontFamily=new FontFamily("Consolas"),FontSize=16,Margin=new Thickness(0,18,0,16)};
         pane.Children.Add(new TextBlock{Text="按住下方按钮查看，松开隐藏。请勿分享或截图。"});
         pane.Children.Add(text);
         var reveal=new Button{Content="按住查看密码"};
-        reveal.PreviewMouseLeftButtonDown+=(_,_)=>{if(gate==link.Gateway&&(gate.Open||gate.AiOpen))text.Text=gate.Password;};
+        reveal.PreviewMouseLeftButtonDown+=(_,_)=>{if(gate==link.Gateway&&(gate.Open||gate.AiOpen)&&(grant==null||grant==gate.Standard))text.Text=grant?.Password??gate.Password;};
         reveal.PreviewMouseLeftButtonUp+=(_,_)=>text.Text="";
         reveal.MouseLeave+=(_,_)=>text.Text="";
         dialog.Deactivated+=(_,_)=>text.Text="";

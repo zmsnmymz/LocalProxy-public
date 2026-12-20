@@ -23,7 +23,10 @@ internal sealed class AppOrigin:IAsyncDisposable
     readonly CancellationTokenSource stop=new();
     readonly TcpListener listener;
     readonly Task loop;
-    int accepted,native;
+    int accepted,native,relayed;
+    internal volatile bool AllowRelay;
+    internal int Relayed=>Volatile.Read(ref relayed);
+    internal volatile Func<string,string,string,string,string?>? Navigate;
     internal volatile int Client;
     internal volatile bool Redirect;
     internal volatile TaskCompletionSource? Waiting,Resume;
@@ -54,9 +57,15 @@ internal sealed class AppOrigin:IAsyncDisposable
         try{
             while(!stop.IsCancellationRequested){
                 using var c=await listener.AcceptTcpClientAsync(stop.Token);
-                Interlocked.Increment(ref native);
                 int peer=((IPEndPoint)c.Client.RemoteEndPoint!).Port;
-                if(Client>0&&Owner(peer,NativePort)==Client)await Reply(c,"native",null);
+                int pid=Owner(peer,NativePort);
+                if(AllowRelay&&pid==Environment.ProcessId){
+                    Interlocked.Increment(ref relayed);
+                    await Reply(c,"relay",null);
+                }else{
+                    Interlocked.Increment(ref native);
+                    if(Client>0&&pid==Client)await Reply(c,"native",null);
+                }
             }
         }catch when(stop.IsCancellationRequested){}
     }
@@ -78,24 +87,35 @@ internal sealed class AppOrigin:IAsyncDisposable
             }
             await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{ServerCertificate=certificate,
                 EnabledSslProtocols=SslProtocols.Tls12,CertificateRevocationCheckMode=X509RevocationMode.NoCheck},ct);
-            var rows=(await Read(tls,ct,true)).Split("\r\n");
-            string first=rows[0];
-            Require(first.StartsWith("GET /",StringComparison.Ordinal)&&first.EndsWith(" HTTP/1.1",StringComparison.Ordinal));
-            string nonce=first[5..^9];
-            var host=rows.Single(x=>x.StartsWith("Host: ",StringComparison.OrdinalIgnoreCase))[6..];
-            if(host.EndsWith(":"+NativePort,StringComparison.Ordinal))host=host.Split(':')[0];
-            Require(mapped==null||mapped==host||mapped==SessionFixture.Carrier(host));
-            Require(!rows.Any(x=>x.StartsWith("Proxy-Authorization:",StringComparison.OrdinalIgnoreCase)));
-            Require(nonce.Length==36&&nonce.All(char.IsAsciiHexDigit)&&receipts.TryAdd(nonce,source));
-            if(Waiting is {} waiting){
-                waiting.TrySetResult();
-                await Resume!.Task.WaitAsync(ct);
-            }
-            if(Redirect){
-                await Send(tls,"HTTP/1.1 302 Found\r\nLocation: https://www.bilibili.com.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",ct);
+            for(int i=0;i<12;i++){
+                var rows=(await Read(tls,ct,true)).Split("\r\n");
+                string first=rows[0];
+                Require(first.StartsWith("GET /",StringComparison.Ordinal)&&first.EndsWith(" HTTP/1.1",StringComparison.Ordinal));
+                string nonce=first[5..^9];
+                var host=rows.Single(x=>x.StartsWith("Host: ",StringComparison.OrdinalIgnoreCase))[6..];
+                if(host.EndsWith(":"+NativePort,StringComparison.Ordinal))host=host.Split(':')[0];
+                Require(mapped==null||mapped==host||mapped==SessionFixture.Carrier(host));
+                Require(!rows.Any(x=>x.StartsWith("Proxy-Authorization:",StringComparison.OrdinalIgnoreCase)));
+                Require(nonce.Length==36&&nonce.All(char.IsAsciiHexDigit)&&receipts.TryAdd(nonce,source));
+                if(Waiting is {} waiting){
+                    waiting.TrySetResult();
+                    await Resume!.Task.WaitAsync(ct);
+                }
+                if(Navigate?.Invoke(nonce,host,source,Sign(nonce,host,source)) is {} location){
+                    Require(SessionFixture.Kind(location.Split('/')[0])!=""&&location.Split('/') is [_,{Length:36} q]&&q.All(char.IsAsciiHexDigit));
+                    var parts=location.Split('/');
+                    string keep=host==parts[0]?"keep-alive":"close";
+                    await Send(tls,$"HTTP/1.1 302 Found\r\nLocation: https://{parts[0]}:{NativePort}/{parts[1]}\r\nContent-Length: 0\r\nConnection: {keep}\r\n\r\n",ct);
+                    if(keep=="keep-alive")continue;
+                    return;
+                }
+                if(Redirect){
+                    await Send(tls,"HTTP/1.1 302 Found\r\nLocation: https://www.bilibili.com.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",ct);
+                    return;
+                }
+                await Send(tls,"HTTP/1.1 200 OK\r\nContent-Length: 64\r\nConnection: close\r\n\r\n"+Sign(nonce,host,source),ct);
                 return;
             }
-            await Send(tls,"HTTP/1.1 200 OK\r\nContent-Length: 64\r\nConnection: close\r\n\r\n"+Sign(nonce,host,source),ct);
         }catch(Exception ex)when(ex is IOException or OperationCanceledException or AuthenticationException or InvalidDataException or InvalidOperationException){}
     }
     public async ValueTask DisposeAsync(){

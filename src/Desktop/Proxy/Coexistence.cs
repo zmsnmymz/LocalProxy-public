@@ -60,13 +60,13 @@ internal sealed class Coexistence(bool lab,Action notify)
             return unavailable?"unknown":"not_seen";
         }finally{foreach(var p in rows)p.Dispose();}
     }
-    internal void Refresh(int port,Meter meter){
+    internal void Refresh(int port,Meter meter,Meter? local=null){
         long start=Environment.TickCount64;
         var now=DateTimeOffset.UtcNow;
         string signal="unknown";
         EntryClients? clients=null;
         try{signal=ReadPresence();}catch(Exception){}
-        try{clients=EntryClients.Read(port,meter.AuthenticatedPeers());}catch(Exception){}
+        try{clients=EntryClients.Read(port,[..meter.AuthenticatedPeers(),..local?.AuthenticatedPeers()??[]]);}catch(Exception){}
         // Refresh the age labels on the same cadence, even if the process signal is unchanged.
         last=new(signal,clients,start,now);
         Samples++;

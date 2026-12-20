@@ -204,10 +204,11 @@ internal sealed partial class Connection
                 FailureScope="whole_session";Message=issue;await Release();Update("未连接");
             }
         }finally{
-            work=null;done.TrySetResult();Changed?.Invoke();
+            RefreshStandard();work=null;done.TrySetResult();Changed?.Invoke();
         }
     }
     async Task Release(){
+        if(Standard?.Persistent!=true)RevokeStandard();
         var gate=Gateway;var core=Core;Gateway=null;Core=null;AppKey=null;
         Isolated=false;Current=Ready=Candidate=Dedicated=-1;Confirmed="";VerifiedAt=AiVerifiedAt=null;DedicatedError=null;
         Clean=true;

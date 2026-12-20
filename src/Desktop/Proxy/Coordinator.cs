@@ -67,8 +67,9 @@ internal sealed partial class Coordinator : IDisposable
             rows.Select(x=>x.Id).Distinct().Count()!=rows.Count||rows.Select(x=>x.Value.Variant()).Distinct().Count()!=rows.Count||rules.Any(b=>!Policy.Accept(b)))throw new InvalidDataException();
         Link.Gateway?.CancelCurl();
         Version=Store!.Commit(Version,rows,g,ai,port,rules,op,verified);
+        if(port!=Port)Link.RevokeStandard();
         Replace(rows,g,ai);Port=port;Rules=rules;available=Store.Available();
-        if(Link.Gateway is {} gate)gate.Blocks=rules;
+        if(Link.Gateway is {} gate){gate.Blocks=rules;gate.Standard?.Filter(rules);}
         Batch=null;Last=Link.Active?"committed":"saved_offline";
     }
     internal bool Edit(List<LocalNode> rows,string? general,string? dedicated,int port){
@@ -131,6 +132,7 @@ internal sealed partial class Coordinator : IDisposable
         if(Link.Active)_=Link.Stop();
     }
     internal void Revoke(){
+        Link.RevokeStandard();
         Link.Gateway?.CancelCurl();
         grant=null;plans.Clear();epoch++;
         if(writing){
@@ -158,6 +160,7 @@ internal sealed partial class Coordinator : IDisposable
         catch{return false;}
     }
     object Status()=>new{
+        standard=Link.StandardStatus(),
         sessionClient=new{scope="opt_in_dotnet_https_443",stack="SocketsHttpHandler",mode="per_connection",
             available=ClientReady(),
             credential=Port!=0&&Records.Any(n=>n.Remember)?"fixed_revocable":"session",
@@ -218,7 +221,10 @@ internal sealed partial class Coordinator : IDisposable
         var ai=name!=null&&Policy.IsPrivate(name);
         bool ready=ai?Link.Gateway?.AiOpen==true:Link.Gateway?.Open==true;
         var result=Link.Gateway==null?"not_running":active.Action=="reject"||!ready?"reject":active.Action;
-        return Answer(q,"ok",new{application=ApplicationPath(name),expected,effective=result,rule=active.Rule,selected=result is "general" or "dedicated"?Id(ai?Link.Dedicated:Link.Ready):null,
+        var decision=ApplicationPath(name);
+        var standard=new{action=Link.Gateway?.Standard==null?"disabled":decision.Action=="native"?"relay":decision.Action,
+            decision.Rule,decision.Reason,native=false,fallback=false,observed="unknown"};
+        return Answer(q,"ok",new{application=decision,standard,expected,effective=result,rule=active.Rule,selected=result is "general" or "dedicated"?Id(ai?Link.Dedicated:Link.Ready):null,
             ruleVersion=Version,scope="explicit_connect",evidence="offline_explanation",observedTarget="unknown",
             reason="no_browsing_history",groupVerifiedAt=result=="reject"?null:ai?Link.AiVerifiedAt:Link.VerifiedAt});
     }
@@ -243,7 +249,7 @@ internal sealed partial class Coordinator : IDisposable
             switch(q.Method){
                 case "status":return Answer(q,"ok",Status());
                 case "nodes":return Answer(q,"ok",ListNodes());
-                case "metrics":return Answer(q,"ok",new{paths=Link.Paths(),coexistence=Link.Gateway?.Coexist.Metrics(),traffic=Link.Gateway?.Meter.Snapshot(Id,Link.Ready,Link.Dedicated),probe=measurement,otherApps="unknown"});
+                case "metrics":return Answer(q,"ok",new{standard=Link.StandardStatus(),paths=Link.Paths(),coexistence=Link.Gateway?.Coexist.Metrics(),traffic=Link.Gateway?.Meter.Snapshot(Id,Link.Ready,Link.Dedicated),probe=measurement,otherApps="unknown"});
                 case "explain" when q.Domain!=null:return Explain(q);
                 case "plan":return Preview(q,caller,out _);
                 case "apply":case "rollback":case "probe":return await Apply(q,caller);
@@ -255,5 +261,5 @@ internal sealed partial class Coordinator : IDisposable
             }
         }catch{return Answer(q,"invalid",ok:false);}
     }
-    public void Dispose(){lifetime.Cancel();CancelOperation("shutdown");grant=null;plans.Clear();Store?.Dispose();}
+    public void Dispose(){Link.RevokeStandard();lifetime.Cancel();CancelOperation("shutdown");grant=null;plans.Clear();Store?.Dispose();}
 }

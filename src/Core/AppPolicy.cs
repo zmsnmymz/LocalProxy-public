@@ -14,6 +14,10 @@ public sealed class AppPolicy(Policy source,bool lab=false)
             (authority.Equals(uri.IdnHost,StringComparison.OrdinalIgnoreCase)||
              authority.Equals(uri.IdnHost+":443",StringComparison.OrdinalIgnoreCase));
     }
+    public Verdict DecideStandard(string? domain,IEnumerable<Block> blocks,bool general,bool dedicated){
+        var v=Decide(domain,blocks,general,dedicated);
+        return v.Action=="native"?v with{Action="relay"}:v;
+    }
     readonly ExplicitPolicy entry=new(source,lab);
     public string Revision {get;}="app1-"+source.Version(Mode.Strict);
     public Verdict Decide(string? domain,IEnumerable<Block> blocks,bool general,bool dedicated){

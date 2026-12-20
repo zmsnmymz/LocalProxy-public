@@ -11,8 +11,8 @@ public partial class App : Application
         base.OnStartup(e);
         if(e.Args is ["--v12-app"]){Shutdown(await CoexistenceFixture.Child());return;}
         if(e.Args is ["--v05-client"]){Shutdown(await Proxy.LoopStation.Child());return;}
-        bool isolated=e.Args is ["--v16-isolated"];
-        bool managed=e.Args is ["--v16-session" or "--v16-port" or "--v15-curl" or "--v14-routes" or "--v13-stop" or "--v13-paths" or "--v13-keys" or "--v13-upgrade" or "--v12-coexist" or "--v09-entry" or "--v08-download" or "--v07-create" or "--v07-trust" or "--v07-fault" or "--v07-upgrade" or "--v06-first" or "--v06-suite" or
+        bool isolated=e.Args is ["--v17-isolated"];
+        bool managed=e.Args is ["--v17-client" or "--v17-port" or "--v17-revoke" or "--v17-standard" or "--v16-session" or "--v16-port" or "--v15-curl" or "--v14-routes" or "--v13-stop" or "--v13-paths" or "--v13-keys" or "--v13-upgrade" or "--v12-coexist" or "--v09-entry" or "--v08-download" or "--v07-create" or "--v07-trust" or "--v07-fault" or "--v07-upgrade" or "--v06-first" or "--v06-suite" or
             "--v06-s01" or "--v06-s02" or "--v06-s03" or "--v06-s04" or "--v06-s05" or "--v06-s06" or "--v06-s07" or "--v06-s10" or "--v06-vault" or "--v06-reopen" or "--v06-crash" or "--v06-recovered" or "--v06-missingkey"];
         bool routeTest=e.Args is ["--v05-first" or "--v05-test" or "--v05-crash" or "--v05-resume" or "--v05-cost" or "--v05-missing" or "--v05-exit"];
         bool liveTest=e.Args.Length==1 && e.Args[0]=="--verify-live";
@@ -24,7 +24,7 @@ public partial class App : Application
         {
             if(!smoke)
             {
-                owner=new Mutex(true,isolated?@"Local\DshProxyV2.Isolated16":@"Local\DshProxyV2.Desktop.Preview",out var first);
+                owner=new Mutex(true,isolated?@"Local\DshProxyV2.Isolated17":@"Local\DshProxyV2.Desktop.Preview",out var first);
                 if(!first){MessageBox.Show("程序已启动，请从任务栏或托盘打开。","DshProxy");Shutdown();return;}
             }
             var w=new Shell();

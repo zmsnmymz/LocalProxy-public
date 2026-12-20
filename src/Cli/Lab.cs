@@ -31,7 +31,7 @@ internal static class Lab
         ConsoleCancelEventHandler cancel=(_,e)=>{e.Cancel=true;stop.Cancel();};
         Console.CancelKeyPress+=cancel;
         try{
-            Console.WriteLine("DshProxy V2 0.16.0  |  隔离实验  |  回环合成请求  |  无真实上游");
+            Console.WriteLine("DshProxy V2 0.17.0  |  隔离实验  |  回环合成请求  |  无真实上游");
             Misroute();
             var synthetic=p with{Rules=p.Rules.Select(r=>r.Id=="AI"?r with{Domains=["probe.invalid"]}:r).ToArray()};
             var own=Independent.Decide(synthetic,new(Host.Parse("probe.invalid:443")));
@@ -44,7 +44,7 @@ internal static class Lab
             using var locked=File.OpenRead(exe);
             Require(locked.Length is >0 and <134217728 && Convert.ToHexString(SHA256.HashData(locked))==Pin);
             Pass("离线 Mihomo v1.19.29 SHA-256 核对并保持只读文件句柄");
-            var dir=LocalPath(Path.Combine(portable?AppContext.BaseDirectory:root,"work","v16","lab","path-"+Guid.NewGuid().ToString("N")));
+            var dir=LocalPath(Path.Combine(portable?AppContext.BaseDirectory:root,"work","v17","lab","path-"+Guid.NewGuid().ToString("N")));
             Directory.CreateDirectory(dir);
             try{
                 await using var path=new LabPath();
