@@ -74,6 +74,18 @@ internal sealed partial class Coordinator : IDisposable
         try{Save(rows,general,dedicated,port,Rules,Request.Id(),false);Changed?.Invoke();return true;}
         catch{Last="save_failed";return false;}
     }
+    internal bool RotateEntry(){
+        if(Busy||Editing||Link.Active||Store==null||Store.Blocked||Store.Missing!=0||Port==0||!Records.Any(n=>n.Remember))return false;
+        try{
+            Version=Store.Commit(Version,Records,Id(Selected),Id(PrivateSelected),Port,Rules,Request.Id(),rotate:true);
+            available=Store.Available();Batch=null;Revoke();Last="rotated";Changed?.Invoke();return true;
+        }catch{Last="save_failed";return false;}
+    }
+    internal bool ImportSevenLab(){
+        if(!Lab||Busy||Editing||Link.Active||Version!=0||Records.Count!=0||Store==null)return false;
+        try{Store.ImportSevenLab(Policy);Reload();Batch=null;Revoke();Last="saved_offline";Changed?.Invoke();return true;}
+        catch{return false;}
+    }
     internal bool ImportPrevious(){
         if(Busy||Editing||Link.Active||Version!=0||Records.Count!=0||Store==null)return false;
         try{Store.ImportPrevious(Policy);Reload();Batch=null;Revoke();Last="saved_offline";Changed?.Invoke();return true;}
@@ -103,6 +115,7 @@ internal sealed partial class Coordinator : IDisposable
     internal void Prepare(){
         if(PrivateSelected<0&&Records.Any(x=>x.Dedicated))throw new InvalidDataException();
         if(Lab!=(Link.Station!=null)||Lab&&Link.Station?.Ports==null)throw new InvalidDataException();
+        Link.AppKey=Store!.EntryCredential(Port);
         Link.Layout=new(Policy,Records.Select((x,i)=>x.Dedicated?i:-1).Where(i=>i>=0).ToArray(),PrivateSelected,Port,Rules,Link.Station?.Ports);
     }
     string? cancellationSource;
@@ -117,7 +130,10 @@ internal sealed partial class Coordinator : IDisposable
     }
     internal void Revoke(){
         grant=null;plans.Clear();epoch++;
-        if(writing){CancelOperation("user_revoke");if(!measuring)_=Link.Stop();}
+        if(writing){
+            CancelOperation("user_revoke");
+            if(!measuring&&(!switching||!Link.CancelGeneral()))_=Link.Stop();
+        }
         Changed?.Invoke();
     }
     internal async Task Disconnect(){
@@ -133,33 +149,38 @@ internal sealed partial class Coordinator : IDisposable
     }
     internal string? LastOperation;
     object Status()=>new{
+        entryAuth=Port!=0&&Records.Any(n=>n.Remember)?"fixed_revocable":"session",
+        entryIssue=Link.PortConflict&&Port==Link.Layout?.Port?"port_in_use":null,
         mode=!CanManage()?"inactive_view":Lab?"synthetic":"personal",active=Link.Active,busy=Busy,
-        entry=Link.Gateway?.Port,coexistence=Link.Gateway?.Coexist.Status(),cores=Link.Core==null?0:1,scope="explicit_https_connect_443",last=Last,
+        paths=Link.Paths(),entry=Link.Gateway?.Port,coexistence=Link.Gateway?.Coexist.Status(),cores=Link.Core==null?0:1,scope="explicit_https_connect_443",last=Last,
         failureScope=Link.FailureScope,recovery=Link.Isolated?"select_verified_general":Link.FailureScope=="whole_session"?"reconnect":null,
         selected=Id(Selected),general=Id(Link.Ready),dedicated=Id(Link.Dedicated),configuredDedicated=Id(PrivateSelected),
         verified=Id(Link.Current),verifiedAt=Link.VerifiedAt,dedicatedVerifiedAt=Link.AiVerifiedAt,
         dedicatedError=Link.DedicatedError,aiReady=Link.Gateway?.AiOpen??false,
-        generalReady=Link.Gateway?.Open??false,proof=Lab?"target_challenge":"reachability_only",exitIndependentlyVerified=false,
+        generalReady=Link.Gateway?.Open??false,proof=Link.VerifiedAt==null&&Link.AiVerifiedAt==null?"unknown":Lab?"target_challenge":"reachability_only",exitIndependentlyVerified=false,
         storage=Store?.State,missing=Store?.Missing,recoverable=available,lastVerified=Store?.Book.LastVerified,
         lastOperation=LastOperation,interrupted=Store?.Interrupted,ruleCount=Rules.Length};
-    bool Verified(int i)=>Link.Current==i&&Link.VerifiedAt!=null||Link.Dedicated==i&&Link.AiVerifiedAt!=null;
+    bool Verified(int i){
+        DateTimeOffset? receipt=i==Link.Current?Link.VerifiedAt:i==Link.Dedicated?Link.AiVerifiedAt:null;
+        return receipt!=null&&PathEvidence.Probe((long)(DateTimeOffset.UtcNow-receipt.Value).TotalMilliseconds)=="recent";
+    }
     object ListNodes()=>new{
         nodes=Records.Select((x,i)=>new{id=x.Id,alias=Lab?x.Id:"节点 "+(i+1),group=x.Dedicated?"dedicated":"general",
             scope=x.Remember?"device":"session",trust=x.Value.Trust,addressFamily=x.Value.Family,
             compatibility=x.Value.Profile.Custom?"explicit_profile":"default",downMbps=x.Value.Profile.Down,
-            exitFamily="unknown",sameExit=(bool?)null,upstream=Verified(i)?"verified":"unknown",
+            exitFamily="unknown",sameExit=(bool?)null,upstream=Verified(i)?"recent_probe":"unknown",
             verifiedTrust=Verified(i)?x.Value.Trust:"unknown",profileEffect="unknown"}).ToArray(),
         import=Batch is {} b&&b.Until>Environment.TickCount64?new{batch=b.Id,count=b.Nodes.Length,ai=b.Nodes.Count(x=>x.Dedicated)}:null};
     string Explain(Request q){
         var name=q.Domain switch{"codex"=>"api.openai.com","chatgpt"=>"chatgpt.com","steam"=>"store.steampowered.com",_=>q.Domain};
         var expected=Policy.Decide(name,Rules,PrivateSelected>=0);
         var active=Policy.Decide(name,Rules,Link.Gateway?.AiOpen==true);
-        var ai=active.Action=="dedicated";
+        var ai=name!=null&&Policy.IsPrivate(name);
         bool ready=ai?Link.Gateway?.AiOpen==true:Link.Gateway?.Open==true;
         var result=Link.Gateway==null?"not_running":active.Action=="reject"||!ready?"reject":active.Action;
         return Answer(q,"ok",new{expected,effective=result,rule=active.Rule,selected=result is "general" or "dedicated"?Id(ai?Link.Dedicated:Link.Ready):null,
             ruleVersion=Version,scope="explicit_connect",evidence="offline_explanation",observedTarget="unknown",
-            reason="no_browsing_history",groupVerifiedAt=ai?Link.AiVerifiedAt:Link.VerifiedAt});
+            reason="no_browsing_history",groupVerifiedAt=result=="reject"?null:ai?Link.AiVerifiedAt:Link.VerifiedAt});
     }
     internal async Task<string> Handle(Request q,Caller caller){
         if(lifetime.IsCancellationRequested)return Answer(q,"stopped",ok:false);
@@ -172,7 +193,7 @@ internal sealed partial class Coordinator : IDisposable
             switch(q.Method){
                 case "status":return Answer(q,"ok",Status());
                 case "nodes":return Answer(q,"ok",ListNodes());
-                case "metrics":return Answer(q,"ok",new{coexistence=Link.Gateway?.Coexist.Metrics(),traffic=Link.Gateway?.Meter.Snapshot(Id,Link.Ready,Link.Dedicated),probe=measurement,otherApps="unknown"});
+                case "metrics":return Answer(q,"ok",new{paths=Link.Paths(),coexistence=Link.Gateway?.Coexist.Metrics(),traffic=Link.Gateway?.Meter.Snapshot(Id,Link.Ready,Link.Dedicated),probe=measurement,otherApps="unknown"});
                 case "explain" when q.Domain!=null:return Explain(q);
                 case "plan":return Preview(q,caller,out _);
                 case "apply":case "rollback":case "probe":return await Apply(q,caller);

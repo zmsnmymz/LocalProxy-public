@@ -348,7 +348,7 @@ public partial class Shell
         if(professional)Add(advanced,"进入专业工具",()=>OpenTool(0));
         var help=Card("使用帮助","收至托盘后，双击托盘图标可以还原窗口。关闭窗口即退出。");
         Add(help,"键盘快捷键",()=>Alert("Ctrl + 1 至 6 切换页面。专业模式下，Ctrl + L 解释连接，Ctrl + Shift + C 复制脱敏诊断。","知道了",()=>{}));
-        Add(help,"关于 DshProxy",()=>Alert("DshProxy V2 · 0.12.0。仅供设置了代理的应用使用，不会开机自启，不上传诊断。","知道了",()=>{}));
+        Add(help,"关于 DshProxy",()=>Alert("DshProxy V2 · 0.13.0。仅供设置了代理的应用使用，不会开机自启，不上传诊断。","知道了",()=>{}));
     }
     void ProClick(object sender,RoutedEventArgs e)=>OpenTool(tool);
     void OpenTool(int selected)
@@ -394,7 +394,7 @@ public partial class Shell
         int index=Nav.SelectedIndex;
         Home.Visibility=Dashboard.Visibility=Extra.Visibility=ProTabs.Visibility=SnapshotBox.Visibility=NoticeBar.Visibility=Visibility.Collapsed;
         notification=null;
-        Extra.Children.Clear();coexistText=null;Scroll.ScrollToTop();
+        Extra.Children.Clear();coexistText=evidenceText=null;Scroll.ScrollToTop();
         homeReady=false;
         TrafficCard.Visibility=FavoriteCard.Visibility=Shortcuts.Visibility=demo||live?Visibility.Visible:Visibility.Collapsed;
         if(live){PaintLive(index);return;}

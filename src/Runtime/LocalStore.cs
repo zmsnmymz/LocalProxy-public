@@ -10,13 +10,13 @@ public sealed record NodeSlot(string Id,string Key,bool Dedicated);
 public sealed record StaticProfile(int Version,NodeSlot[] Slots,string? General,string? Dedicated,int Port,Block[] Rules);
 public sealed record AuditEntry(string Operation,string Code,int Version,DateTimeOffset At);
 public sealed record HistoryIndex(int Schema,int Head,int[] Versions,int? LastVerified,
-    Dictionary<string,byte[]> Vault,AuditEntry[] Recent);
+    Dictionary<string,byte[]> Vault,AuditEntry[] Recent,byte[]? EntryKey=null);
 public sealed record LocalNode(string Id,string Key,bool Dedicated,bool Remember,PersonalNode Value){
     public NodeSlot Slot=>new(Id,Key,Dedicated);
     public override string ToString()=>Id;
 }
 [SupportedOSPlatform("windows")]
-public sealed class LocalStore:IDisposable
+public sealed partial class LocalStore:IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     struct Blob { public int Length;public IntPtr Data; }
@@ -56,8 +56,8 @@ public sealed class LocalStore:IDisposable
     public int Missing{get;private set;}
     public StaticProfile Profile{get;private set;}=new(0,[],null,null,0,[]);
     public List<LocalNode> Items{get;private set;}=[];
-    public static string Home(bool lab)=>lab?Path.Combine(AppContext.BaseDirectory,".lab-v12"):
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2-12");
+    public static string Home(bool lab)=>lab?Path.Combine(AppContext.BaseDirectory,".lab-v13"):
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2-13");
     string FileAt(string name){
         var path=Path.Combine(directory,name);
         if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
@@ -65,9 +65,10 @@ public sealed class LocalStore:IDisposable
     }
     readonly bool isolated;
     public LocalStore(bool lab):this(lab,false){}
-    LocalStore(bool lab,bool previous){
-        isolated=lab;
-        var path=previous?(lab?Path.Combine(AppContext.BaseDirectory,".legacy-v06"):
+    LocalStore(bool lab,bool previous,bool seven=false){
+        if(seven&&(!lab||!previous))throw new InvalidOperationException();
+        isolated=lab;legacy=previous;
+        var path=previous?(lab?Path.Combine(AppContext.BaseDirectory,seven?".legacy-v07":".legacy-v06"):
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DshProxy","V2")):Home(lab);
         directory=Path.GetFullPath(path);
         if(directory.StartsWith(@"\\")||new DriveInfo(Path.GetPathRoot(directory)!).DriveType!=DriveType.Fixed)throw new IOException();
@@ -75,23 +76,7 @@ public sealed class LocalStore:IDisposable
             if(Directory.Exists(p)&&File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
         if(!previous)Directory.CreateDirectory(directory);
         writer=new FileStream(FileAt("writer.lock"),previous?FileMode.Open:FileMode.OpenOrCreate,previous?FileAccess.Read:FileAccess.ReadWrite,FileShare.None);
-        try{
-            if(File.Exists(FileAt("index.bin"))){
-                Book=Read<HistoryIndex>("index.bin");
-                if(Book.Schema!=1||Book.Head<0||Book.Vault.Count>32||Book.Versions.Length>8||
-                   (Book.Head!=0&&Book.Versions.FirstOrDefault()!=Book.Head))throw new InvalidDataException();
-            }else if(Directory.EnumerateFiles(directory,"rev-*.bin").Any())throw new InvalidDataException();
-        }catch{Book=Empty;State="index_damaged";return;}
-        if(Book.Head>0){
-            try{Profile=ReadProfile(Book.Head);Items=Resolve(Profile);Missing=Profile.Slots.Length-Items.Count;
-                if(Missing>0)State="key_missing";}
-            catch{State="revision_damaged";}
-        }
-        if(File.Exists(FileAt("pending.bin"))){
-            try{var e=Read<AuditEntry>("pending.bin");
-                if(!Book.Recent.Any(x=>x.Operation==e.Operation)){Interrupted=e.Operation;if(State=="ok")State="interrupted";}
-            }catch{if(State=="ok")State="journal_damaged";}
-        }
+        Load();
     }
     public bool Blocked=>State is not ("ok" or "key_missing");
     T Read<T>(string name){
@@ -99,21 +84,23 @@ public sealed class LocalStore:IDisposable
         if(new FileInfo(path).Length is <1 or >4194304)throw new InvalidDataException();
         return Unpack<T>(File.ReadAllBytes(path));
     }
-    void Write<T>(string name,T value){
-        var dest=FileAt(name);
-        string part=FileAt("part-"+Request.Id());
+    void Write<T>(string name,T value)=>Put(name,Pack(value));
+    void Put(string name,byte[] bytes,bool replace=true){
+        var dest=FileAt(name);string part=FileAt("part-"+Request.Id());
+        bool own=false;
         try{
-            var bytes=Pack(value);
             using(var file=new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
-                file.Write(bytes);file.Flush(true);
+                own=true;file.Write(bytes);file.Flush(true);
             }
-            File.Move(part,dest,true);
-        }finally{if(File.Exists(part))File.Delete(part);}
+            File.Move(part,dest,replace);own=false;
+        }finally{if(own)File.Delete(part);}
     }
     static string Rev(int n)=>"rev-"+n+".bin";
     public StaticProfile ReadProfile(int n){
         if(!Book.Versions.Contains(n))throw new InvalidDataException();
-        var p=Read<StaticProfile>(Rev(n));
+        return ValidateProfile(n,Read<StaticProfile>(Rev(n)));
+    }
+    static StaticProfile ValidateProfile(int n,StaticProfile p){
         if(p.Version!=n||p.Slots.Length>32||p.Slots.Select(x=>x.Id).Distinct().Count()!=p.Slots.Length||
            p.Rules.Length>64||!ValidPort(p.Port))throw new InvalidDataException();
         return p;
@@ -133,18 +120,28 @@ public sealed class LocalStore:IDisposable
         try{var p=ReadProfile(n);return Resolve(p).Count==p.Slots.Length;}catch{return false;}
     }).ToArray();
     public void Begin(string id){
-        if(Blocked||!Request.IsId(id))throw new InvalidOperationException();
-        Write("pending.bin",new AuditEntry(id,"pending",Book.Head,DateTimeOffset.UtcNow));
+        if(Blocked||legacy||owned!=null||!Request.IsId(id)||Book.Recent.Any(x=>x.Operation==id))throw new InvalidOperationException();
+        Preflight(null);
+        var bytes=Pack(new AuditEntry(id,"pending",Book.Head,DateTimeOffset.UtcNow));
+        Put("pending.bin",bytes,false);
+        owned=id;pendingHash=Digest(bytes);
     }
-    void End(){try{File.Delete(FileAt("pending.bin"));}catch{ /* The index contains the operation outcome. */ }}
     public void Outcome(string id,string code,bool verified=false){
+        if(Blocked||owned!=id||owned==null)throw new InvalidOperationException();
+        Preflight(id);
         var next=Book with{LastVerified=verified?Book.Head:Book.LastVerified,Recent=Log(id,code,Book.Head)};
-        Write("index.bin",next);Book=next;End();
+        Publish(next);Book=next;Finish();
     }
     AuditEntry[] Log(string id,string code,int v)=>new[]{new AuditEntry(id,code,v,DateTimeOffset.UtcNow)}.Concat(Book.Recent).Take(32).ToArray();
     public int Commit(int expected,IReadOnlyList<LocalNode> nodes,string? general,string? dedicated,int port,
-        Block[] rules,string id,bool verified=false,bool repair=false){
-        if(Book.Head!=expected||Blocked&&!repair||nodes.Count>32||!ValidPort(port)||rules.Length>64)throw new InvalidOperationException();
+        Block[] rules,string id,bool verified=false,bool repair=false,bool rotate=false){
+        if(repair)throw new InvalidOperationException();
+        return CommitCore(expected,nodes,general,dedicated,port,rules,id,verified,false,rotate);
+    }
+    int CommitCore(int expected,IReadOnlyList<LocalNode> nodes,string? general,string? dedicated,int port,
+        Block[] rules,string id,bool verified,bool repair,bool rotate=false){
+        if(legacy||!Request.IsId(id)||State=="index_damaged"||Book.Head!=expected||Blocked&&!repair||nodes.Count>32||!ValidPort(port)||rules.Length>64)throw new InvalidOperationException();
+        Preflight(id,repair);
         var saved=nodes.Where(x=>x.Remember).ToList();
         var keys=new Dictionary<string,byte[]>();
         foreach(var n in saved){
@@ -159,14 +156,40 @@ public sealed class LocalStore:IDisposable
             saved.Any(x=>x.Id==dedicated&&x.Dedicated)?dedicated:saved.FirstOrDefault(x=>x.Dedicated)?.Id,port,rules);
         var retained=Book.Versions.Prepend(version).Take(8).ToArray();
         var last=verified&&profile.General==general&&general!=null?version:Book.LastVerified;
-        var index=new HistoryIndex(1,version,retained,retained.Any(x=>x==last)?last:null,keys,Log(id,repair?"restored":"committed",version));
-        Write(Rev(version),profile);
-        // Only the atomic index replacement publishes the snapshot and its active key set.
-        Write("index.bin",index);
+        // Only the current sealed snapshot holds an application key. Static rollback
+        // files cannot restore a revoked key, even if an earlier port is selected.
+        byte[]? appKey=null;
+        if(port!=0&&saved.Count!=0){
+            bool keep=!rotate&&Profile.Port==port&&Book.EntryKey!=null&&saved.Any(n=>Profile.Slots.Any(x=>x.Id==n.Id));
+            appKey=keep?Book.EntryKey:Pack(Convert.ToHexString(RandomNumberGenerator.GetBytes(18)));
+        }
+        var index=new HistoryIndex(1,version,retained,retained.Any(x=>x==last)?last:null,keys,Log(id,repair?"restored":"committed",version),appKey);
+        Publish(index,profile);
         var old=Book;
-        Book=index;Items=saved;Profile=profile;Missing=0;State="ok";Interrupted=null;End();
+        Book=index;Items=saved;Profile=profile;Missing=0;State="ok";Interrupted=null;Finish();
         foreach(int removed in old.Versions.Except(retained))try{File.Delete(FileAt(Rev(removed)));}catch{}
         return version;
+    }
+    public string? EntryCredential(int port){
+        if(Blocked||Profile.Port!=port)throw new InvalidOperationException();
+        if(port==0||Profile.Slots.Length==0)return null;
+        return DecodeKey(Book);
+    }
+    static string DecodeKey(HistoryIndex book){
+        string value=Unpack<string>(book.EntryKey??throw new InvalidDataException());
+        if(value.Length!=36||!value.All(char.IsAsciiHexDigit))throw new InvalidDataException();
+        return value;
+    }
+    public void ImportSevenLab(ExplicitPolicy policy){
+        if(!isolated||legacy||!policy.Test||Book.Head!=0||State!="ok"||Exists(Primary))throw new InvalidOperationException();
+        using var source=new LocalStore(true,true,true);
+        var p=source.Profile;
+        if(source.State!="ok"||source.Items.Count==0||source.Items.Count!=p.Slots.Length||
+           source.Items.Select(x=>x.Value.Variant()).Distinct().Count()!=source.Items.Count||
+           source.Items.Any(x=>!Request.IsId(x.Id))||p.Rules.Any(b=>!policy.Accept(b))||
+           p.General!=null&&!p.Slots.Any(x=>x.Id==p.General&&!x.Dedicated)||
+           p.Dedicated!=null&&!p.Slots.Any(x=>x.Id==p.Dedicated&&x.Dedicated))throw new InvalidDataException();
+        Commit(0,source.Items.Select(x=>x with{Key=Request.Id()}).ToArray(),p.General,p.Dedicated,p.Port,p.Rules,Request.Id());
     }
     public void ImportPrevious(ExplicitPolicy policy){
         if(Book.Head!=0||State!="ok"||isolated!=policy.Test)throw new InvalidOperationException();
@@ -177,13 +200,15 @@ public sealed class LocalStore:IDisposable
         Commit(0,source.Items.Select(x=>x with{Key=Request.Id()}).ToArray(),p.General,p.Dedicated,p.Port,p.Rules,Request.Id());
     }
     public int Recover(){
-        if(State=="index_damaged")throw new InvalidDataException();
+        if(State=="index_damaged")return RestoreIndex();
         var order=Available();
         int chosen=State=="ok" && Book.LastVerified is int stable && stable!=Book.Head && order.Contains(stable)
             ?stable:order.FirstOrDefault(v=>v!=Book.Head||State!="ok");
         if(chosen==0)throw new InvalidDataException();
         var p=ReadProfile(chosen);
-        return Commit(Book.Head,Resolve(p),p.General,p.Dedicated,p.Port,p.Rules,Request.Id(),repair:true);
+        var nodes=Resolve(p);
+        if(nodes.Count!=p.Slots.Length)throw new InvalidDataException();
+        return CommitCore(Book.Head,nodes,p.General,p.Dedicated,p.Port,p.Rules,Request.Id(),false,true);
     }
     public void Dispose()=>writer.Dispose();
 }

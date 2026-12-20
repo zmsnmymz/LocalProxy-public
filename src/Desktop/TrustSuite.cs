@@ -14,7 +14,7 @@ public partial class Shell
 {
     LoopStation? trustStation,trustSix;
     async Task CreateTrustFixture(){
-        Note("0.12.0 | independent producer / reopened WPF / IPv4 and IPv6 loopback only");
+        Note("0.13.0 | independent producer / reopened WPF / IPv4 and IPv6 loopback only");
         var station=trustStation=new LoopStation();station.Multi();
         await station.Add("B","",reviewToken);station.Begin();
         var n=station.Lines[0].Node;

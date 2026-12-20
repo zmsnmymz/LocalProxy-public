@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DshProxy.Runtime;
+using DshProxy.Core;
 
 namespace DshProxy.Cli;
 
@@ -74,7 +75,13 @@ internal static class Manage
         static string Get(JsonElement d,string k)=>d.TryGetProperty(k,out var v)&&v.ValueKind!=JsonValueKind.Null?v.ToString():"未知";
         string V(string k)=>Get(data,k);
         if(method=="status"){
-            Console.WriteLine(data.GetProperty("active").GetBoolean()?"本机端口 "+V("entry"):"当前已断开");
+            var paths=data.GetProperty("paths");
+            Console.WriteLine(paths.GetProperty("listening").GetBoolean()?"本机端口正在监听 "+V("entry"):"未确认本机监听");
+            foreach(var name in new[]{"general","dedicated"}){
+                var group=paths.GetProperty(name);
+                string probe=Get(group,"target") switch{"recent"=>"近期探测成功","stale"=>"探测已过期",_=>"暂无探测证据"};
+                Console.WriteLine((name=="general"?"普通入口":"AI 入口")+(group.GetProperty("accepting").GetBoolean()?"开放":"暂停")+" · "+probe+" · "+PathEvidence.Describe(Get(group,"traffic")));
+            }
             Console.WriteLine($"通用组 {V("general")}，AI 专用组 {V("dedicated")}，通用组最近验证 {V("verifiedAt")}");
             if(V("failureScope")=="general")Console.WriteLine("通用新流暂停，AI 专用组保持，需另选通用线路。");
             Console.WriteLine($"最近结果 {V("last")}，仅统计使用 V2 入口的连接。");

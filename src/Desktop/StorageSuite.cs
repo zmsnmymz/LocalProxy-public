@@ -17,14 +17,14 @@ public partial class Shell
         Require(manager.Lab&&!link.Active&&OwnedCore.Running==0);
         var s=manager.Store!;
         var dir=LocalStore.Home(true);
-        Note($"0.12.0 {mode} state={s.State} version={s.Book.Head} nodes={s.Items.Count} disconnected");
+        Note($"0.13.0 {mode} state={s.State} version={s.Book.Head} nodes={s.Items.Count} disconnected");
         var info=await Cli("status");Code(info,"ok");
         Code(await Cli("rescue","restore"),"writer_busy");
         if(mode=="--v06-missingkey"){
             Require(s.Book.Vault.Count==2);
             var item=s.Book.Vault.First();
             var old=item.Value;old[0]^=127;
-            s.Outcome("simulated-missing-key","fixture");
+            s.Begin("simulated-missing-key");s.Outcome("simulated-missing-key","fixture");
             Note("PASS isolated invalid key created for next offline load");return;
         }
         if(mode=="--v06-vault"){

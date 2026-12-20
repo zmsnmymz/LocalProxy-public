@@ -27,6 +27,8 @@ public partial class Shell
     }
     TextBlock? coexistText;
     void RefreshCoexistence(){
+        if(Backgrounded)return;
+        RefreshEvidence();
         if(!leaving&&!demo&&!live&&coexistText is {IsLoaded:true} view&&link.Gateway is {} gate)
             view.Text=gate.Coexist.Summary();
     }
@@ -69,7 +71,7 @@ public partial class Shell
             HeroHint.Text=synthetic?"本机验证   /   Hysteria2":"仅供设置了此代理的应用使用";
             HeroTitle.Text=link.Active?link.Stage:"尚未连接";
             HeroInfo.Text=link.Busy?"正在处理  ·  "+Compact(link.Candidate):
-                link.Current>=0?link.Confirmed:link.Isolated?"普通新连接已暂停。请选择其他通用节点恢复。":link.Active?"只有应用主动使用此地址才会通过选定节点联网。":
+                link.Current>=0?"最近一次目标验证  ·  "+link.Confirmed:link.Isolated?"普通新连接已暂停。请选择其他通用节点恢复。":link.Active?"只有应用主动使用此地址才会通过选定节点联网。":
                 personal.Count==0?"先添加一条 Hysteria2 线路，其他应用保持原有设置。":"连接后，在需要使用的应用中填写本机代理地址。";
             PowerText.Text=link.Stopping?"断开中":link.Busy?"取消":link.Active?"断开":"连接";
             Power.ToolTip=link.Active?"关闭入口和已有隧道":"启动个人代理，仅供主动设置的应用使用";
@@ -86,7 +88,7 @@ public partial class Shell
         if(link.Active && link.Gateway is {} gate && (gate.Open||gate.AiOpen)){
             var app=Card("给一个应用使用",$"HTTP 代理  ·  {gate.Address}      用户名  v2\n适用于支持代理认证的 HTTPS 应用。断开后请在应用中取消此设置。");
             Add(app,"复制代理地址",()=>{try{Clipboard.SetText(gate.Address);Footer.Text="已复制地址，未包含密码。";}catch{Footer.Text="复制失败，请手动填写上面的地址。";}});
-            Add(app,"查看本次密码",()=>ShowPassword(gate));
+            Add(app,manager.Port!=0&&manager.Records.Any(n=>n.Remember)?"查看应用密码":"查看本次密码",()=>ShowPassword(gate));
             if(!synthetic&&gate.Open)Add(app,"验证目标",()=>Confirm(link.Ready)).ToolTip="确认后仅访问 example.com";
             if(index==1)Add(app,"断开",async ()=>await StopSession());
             if(index==0)Card("切换只影响新连接","旧连接可能继续走原来的线路。验证需要你确认，目标可达也无法独立证明公网出口。\n没有就绪的 AI 专用组时，受保护目标会被拒绝。");
@@ -134,7 +136,7 @@ public partial class Shell
     void ShowPassword(EntryGate gate){
         if((!gate.Open&&!gate.AiOpen)||gate!=link.Gateway)return;
         var pane=new StackPanel{Margin=new Thickness(22)};
-        var dialog=new Window{Owner=this,Title="本次应用代理密码",Width=475,Height=203,Background=(Brush)FindResource("Panel"),Content=pane,
+        var dialog=new Window{Owner=this,Title="应用代理密码",Width=475,Height=203,Background=(Brush)FindResource("Panel"),Content=pane,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
         var text=new TextBlock{FontFamily=new FontFamily("Consolas"),FontSize=16,Margin=new Thickness(0,18,0,16)};
         pane.Children.Add(new TextBlock{Text="按住下方按钮查看，松开隐藏。请勿分享或截图。"});

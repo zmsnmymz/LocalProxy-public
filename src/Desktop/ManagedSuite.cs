@@ -30,7 +30,7 @@ public partial class Shell
         WaitForPaint();SaveScreen("v06-"+id,VisualTreeHelper.GetDpi(Root));
     }
     async Task ManagedSuite(string scenario="suite"){
-        Note("0.12.0 | isolated Windows WPF / signed loopback receipts | no real data");
+        Note("0.13.0 | isolated Windows WPF / signed loopback receipts | no real data");
         Require(manager.Lab&&manager.Store!.State=="ok"&&manager.Version==0&&manager.Records.Count==0);
         Note($"BEGIN {scenario} empty version=0 nodes=0 instance={manager.Instance}");
         bool all=scenario=="suite";
@@ -267,6 +267,11 @@ public partial class Shell
             await Eventually(()=>link.Stage.Contains("迟到"));
             if(revoke)manager.Revoke();else manager.Interrupt();
             link.Delay.TrySetResult();Code(await pending,"cancelled");
+            if(revoke){
+                Require(link.Isolated&&link.Gateway is {Open:false,AiOpen:true});
+                await station.Separate(link.Gateway!,2,reviewToken,ExplicitPolicy.Private);
+                await manager.Disconnect();
+            }
             await Eventually(()=>!link.Active);
             Require(link.Current==-1&&link.Clean);
         }
@@ -280,9 +285,11 @@ public partial class Shell
             Note("PASS occupied fixed port failed closed, owner unchanged");
         }
         await Start();Require(link.Gateway!.Port==port);string old=link.Gateway.Basic;
-        await manager.Disconnect();await Start();Require(link.Gateway!.Port==port&&old!=link.Gateway.Basic);
-        await RequestDenied(link.Gateway,ExplicitPolicy.Ordinary+":443",407,old,reviewToken);
-        Note("PASS fixed port twice, previous credential denied");await manager.Disconnect();
+        await manager.Disconnect();await Start();Require(link.Gateway!.Port==port&&old==link.Gateway.Basic);
+        using(var restored=await App13(link.Gateway,ExplicitPolicy.Ordinary,old))await station.Exchange(restored,0,reviewToken);
+        await manager.Disconnect();Require(manager.RotateEntry());await Start();
+        await RequestDenied(link.Gateway!,ExplicitPolicy.Ordinary+":443",407,old,reviewToken);
+        Note("PASS fixed port twice, previous credential denied after revocation");await manager.Disconnect();
         Require(manager.Edit(manager.Records.ToList(),"G1","AI1",0));
         await DedicatedCases(station,true);
     }

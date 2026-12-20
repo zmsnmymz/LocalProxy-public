@@ -4,7 +4,7 @@ namespace DshProxy.Desktop.Proxy;
 
 // Called on the desktop dispatcher. One operation owns a session. Disconnect invalidates its generation first.
 internal enum Inject { None, LostSelection, LostTarget, LostBoth, LostShared, BeforeSelect, LateProof }
-internal sealed class Connection
+internal sealed partial class Connection
 {
     internal SwitchCore? Core {get;private set;}
     internal EntryGate? Gateway {get;private set;}
@@ -17,6 +17,8 @@ internal sealed class Connection
     internal bool Stopping{get;private set;}
     internal bool Clean{get;private set;}=true;
     internal string Message{get;private set;}="";
+    internal string? AppKey;
+    internal bool PortConflict{get;private set;}
     internal string Confirmed{get;private set;}="";
     internal string Stage{get;private set;}="";
     internal event Action? Changed;
@@ -40,7 +42,7 @@ internal sealed class Connection
         gate.AiOpen=false;AiVerifiedAt=null;DedicatedError=null;
         try{
             await Core!.Select(idx,false,ct,true);
-            gate.Ai=Dedicated=idx;
+            gate.PrivateWindow=new();gate.Ai=Dedicated=idx;
             if(Station!=null){
                 using var tunnel=await gate.Probe(ct,ExplicitPolicy.Private);
                 await Station.Exchange(tunnel,idx,ct,LoseDedicated);
@@ -55,8 +57,13 @@ internal sealed class Connection
             Dedicated=-1;gate.Ai=-1;gate.AiOpen=false;
         }
     }
+    bool pauseGeneral;
+    internal bool CancelGeneral(){
+        if(!Busy||Stopping||Dedicated<0||Gateway is not {AiOpen:true} gate)return false;
+        gate.Open=false;pauseGeneral=true;work!.Cancel();return true;
+    }
     // No new general tunnel until a separately authorized choice is verified.
-    async Task<bool> KeepDedicated(int generation,Inject failure,CancellationToken ct){
+    async Task<bool> KeepDedicated(int generation,Inject failure,CancellationToken ct,bool localOnly=false){
         var core=Core;var gate=Gateway;int ai=Dedicated;
         if(core==null||gate==null||ai<0||!gate.AiOpen||AiVerifiedAt==null)return false;
         gate.Open=false;
@@ -74,14 +81,18 @@ internal sealed class Connection
             if(!Same()||dedicated!=ai||general<0||general>=core.Count||core.Routing!.Dedicated.Contains(general))return false;
             Ready=general;
             Update("正在核对 AI 专用线路");
-            if(Station!=null){
+            if(localOnly){
+                // Cold start already spent its target budget. Revocation authorizes no new target.
+                if(PathEvidence.Probe((long)(DateTimeOffset.UtcNow-AiVerifiedAt!.Value).TotalMilliseconds)!="recent")return false;
+            }else if(Station!=null){
                 using var conn=await gate.Probe(token,ExplicitPolicy.Private);
                 var receipt=await Station.Exchange(conn,ai,token);Trace?.Invoke("independent AI health "+receipt);
             }else await core.VerifyAi(token);
             if(!Same()||await core.ReadGroup(true,token)!=ai||!Same()||token.IsCancellationRequested)return false;
-            Isolated=true;FailureScope="general";AiVerifiedAt=DateTimeOffset.UtcNow;
+            Isolated=true;FailureScope="general";if(!localOnly)AiVerifiedAt=DateTimeOffset.UtcNow;
             Message="普通线路验证失败，已暂停普通新连接。AI 专用线路可用。请选择其他通用节点恢复。";
-            Update("仅 AI 专用线路可用");
+            if(pauseGeneral)Message="已撤销普通线路切换，普通新连接暂停。AI 专用入口保留。";
+            Update("仅 AI 专用入口开放");
             return true;
         }catch{return false;}
     }
@@ -109,7 +120,7 @@ internal sealed class Connection
         try{await core.Select(idx,failure==Inject.LostSelection,limit.Token);}
         catch when(!ct.IsCancellationRequested){throw new LineFailure("没有收到可靠的线路选择结果。请核对内核后重试。");}
         Check(generation,ct);
-        Ready=idx;gate.General=idx;
+        Ready=idx;gate.OrdinaryWindow=new();gate.General=idx;Current=-1;Confirmed="";VerifiedAt=null;
         if(InFlight!=null&&Continue!=null){InFlight.TrySetResult();await Continue.Task.WaitAsync(ct);Check(generation,ct);}
         if(validate){
             Update("正在验证线路");
@@ -136,7 +147,7 @@ internal sealed class Connection
     internal async Task Start(IReadOnlyList<PersonalNode> nodes,int idx,bool verify){
         if(Busy||Stopping||idx<0||idx>=nodes.Count)return;
         var sync=SynchronizationContext.Current!;
-        bool wasActive=Core!=null;
+        bool wasActive=Core!=null;pauseGeneral=false;PortConflict=false;
         int generation=++Serial,previous=Current;
         var action=Fault;Fault=Inject.None;
         var done=finished=new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -157,7 +168,7 @@ internal sealed class Connection
                 Check(generation,ct);
                 Gateway=new(core,Station?.Port??0,()=>sync.Post(_=>{
                     if(Core==core&&!Stopping)CoexistenceChanged?.Invoke();
-                },null),Layout?.Policy.Test==true);
+                },null),Layout?.Policy.Test==true,AppKey);
                 if(Layout is {Ai:>=0} layout){
                     using var sub=CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
                     sub.CancelAfter(4500);
@@ -168,9 +179,15 @@ internal sealed class Connection
                 Update("入口已就绪");
             }
             await Apply(idx,generation,verify||Ready>=0,action,ct);
-        }catch when(ct.IsCancellationRequested){}
+        }catch when(ct.IsCancellationRequested){
+            if(pauseGeneral&&!Stopping){
+                if(await KeepDedicated(generation,Inject.None,CancellationToken.None,true))return;
+                if(!Stopping){FailureScope="whole_session";await Release();Update("未连接");}
+            }
+        }
         catch(Exception error){
-            string issue=error is LineFailure?error.Message:"无法建立独立入口。检查本机目录写入权限和端口后重试。";
+            PortConflict=error is EntryOccupied;
+            string issue=error is LineFailure or EntryOccupied?error.Message:"无法建立独立入口。检查本机目录写入权限和端口后重试。";
             if(previous>=0 && Gateway!=null && !ct.IsCancellationRequested){
                 Update("正在恢复上一条线路");
                 try{
@@ -181,7 +198,7 @@ internal sealed class Connection
                 catch{issue="新旧线路均未通过验证，本次入口已关闭。请检查节点后重试。";}
             }
             if(!ct.IsCancellationRequested){
-                if(wasActive&&await KeepDedicated(generation,action,ct))return;
+                if(await KeepDedicated(generation,action,ct,!wasActive))return;
                 if(ct.IsCancellationRequested)return;
                 FailureScope="whole_session";Message=issue;await Release();Update("未连接");
             }
@@ -190,7 +207,7 @@ internal sealed class Connection
         }
     }
     async Task Release(){
-        var gate=Gateway;var core=Core;Gateway=null;Core=null;
+        var gate=Gateway;var core=Core;Gateway=null;Core=null;AppKey=null;
         Isolated=false;Current=Ready=Candidate=Dedicated=-1;Confirmed="";VerifiedAt=AiVerifiedAt=null;DedicatedError=null;
         Clean=true;
         try{if(gate!=null)await gate.Stop();}

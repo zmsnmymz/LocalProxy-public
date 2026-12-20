@@ -18,6 +18,17 @@ public partial class Shell
     }
     Task StopSession()=>manager.Attached?manager.Disconnect():link.Stop();
     void SaveError()=>Alert("未保存。请检查磁盘、名称或线路档位是否重复、是否超过 32 条。若上次写入被打断，请先恢复配置。","知道了",()=>{});
+    TextBlock? evidenceText;
+    void RefreshEvidence(){
+        if(evidenceText==null||leaving||demo||live)return;
+        var p=link.Paths();
+        static string Row(string label,Proxy.GroupStatus x){
+            string target=x.Target switch{"recent"=>"近期探测成功","stale"=>"探测已过期",_=>"无验证结果"};
+            return label+(x.Accepting?"开放":"暂停")+" · "+target+" · "+PathEvidence.Describe(x.Traffic);
+        }
+        evidenceText.Text=(p.Listening?"本机端口正在监听":"未确认本机监听")+"。回传只说明收到了数据，无法确认应用操作成功。\n"+
+            Row("普通入口",p.General)+"\n"+Row("AI 入口",p.Dedicated);
+    }
     void ShowGroups(){
         var ai=link.DedicatedError!=null?"验证失败，已阻断":manager.PrivateSelected<0?"未配置，保护目标已阻断":
             link.Dedicated>=0?Compact(link.Dedicated)+(link.AiVerifiedAt is {} d?$"  ·  {d.ToLocalTime():HH:mm:ss} 已验证":"  ·  目标未验证"):
@@ -29,13 +40,16 @@ public partial class Shell
             "general_unavailable"=>"仅普通新连接暂停，请另选通用节点。",
             "recovery_failed"=>"线路无法恢复，V2 入口已关闭。",
             "restored_offline"=>"已恢复配置。请核对后手动连接。",
-            "no_valid_revision"=>"没有可恢复的完整版本，请在本机重新录入。",
+            "no_valid_revision"=>"暂时无法核实完整版本。请保留资料目录并查看离线恢复说明。",
             _=>""};
-        if(manager.Store!.Blocked)description="上次保存未完成或文件损坏，已暂停连接。请先恢复。";
+        if(manager.Store!.Blocked)description=manager.Store.State=="index_damaged"?
+            "资料索引暂时无法读取或已损坏。请先关闭占用文件的程序并重开。仍有问题时，在设置中恢复已核实的加密副本。":
+            "上次保存未完成或文件损坏，已暂停新操作。请先断开并恢复。";
         if(manager.Store.Missing>0)description="部分节点的密钥不可用，已排除。请在本机重新录入。";
         if(link.Isolated)general="已暂停  ·  请选择其他通用节点";
         var box=Card("通用组  ·  "+general,"AI 专用组  ·  "+ai+"\n仅限已设置代理的应用  ·  配置 "+manager.Version+
             (description.Length>0?"\n"+description:""));
+        if(link.Gateway!=null){evidenceText=Small("");box.Children.Add(evidenceText);RefreshEvidence();}
         Add(box,"权限与恢复",()=>Nav.SelectedIndex=5);
         if(manager.Latest is {Origin:not "desktop"})Add(box,"核对待批准的操作",()=>Nav.SelectedIndex=5);
     }
@@ -59,6 +73,8 @@ public partial class Shell
                 (r.Domain==null?"":r.Kind=="suffix"?"（含子域）":"（精确）")+
                 (limits!=null?$"\n{(manager.Lab?"合成回环":"speed.cloudflare.com")} · {limits.Requests} 次，共 {limits.Requests*limits.Bytes/1_000_000} MB、{limits.Seconds} 秒。无进展 {limits.IdleSeconds} 秒、失败或撤销即停，不重试。":p.Budget>0?$"\n验证目标 {(manager.Lab?"本机合成":"example.com")}，最多 {p.Budget} 次。":"\n无目标验证请求。")+
                 (limits!=null?"":p.Disconnects?"已有连接将断开。":p.Budget==3?"切换失败先恢复旧线，再单独核验 AI。共享状态不明时全部停止。":"不自动切换其他线路。")+
+                (p.Budget>=2&&(r.Action=="select"||r.Action=="rollback")?"\n切换中撤销将暂停普通新连接。仅在共享状态及 AI 最近验证可靠时保留 AI，否则两组和已有隧道都会关闭。":
+                    p.Budget>0&&r.Action=="connect"?"\n连接中撤销将停止两组。普通首验失败时可单独保留已核实的 AI 入口。":"")+
                 "\n计划 "+p.Id;
         }
         if(p!=null)scope+="\n仅限本次操作，批准后最多 90 秒有效。";
@@ -71,17 +87,23 @@ public partial class Shell
             }).Name="ApproveMcp";
         }
         Add(card,"撤销授权",manager.Revoke).Name="Revoke";
-        var offline=Card("断开与恢复","断开只影响 V2。请在使用它的应用中取消临时代理。恢复将生成新版本，退出会清除未保存的节点。");
+        var offline=Card("断开与恢复","断开只影响 V2，不依赖保存成功。索引损坏时只恢复当前已提交副本，其他恢复会生成新版本。退出清除未保存的节点。");
         Add(offline,"断开 V2",async()=>await StopSession()).Name="StopV2";
         if(!link.Active&&!manager.Busy){
-            Add(offline,"恢复可用配置",()=>Alert("恢复会替换当前节点和规则，移除该版本没有的节点。失效的密钥不会恢复。","确认恢复",()=>{
+            Add(offline,"恢复可用配置",()=>Alert(manager.Store!.State=="index_damaged"?"仅恢复当前提交的加密副本。被占用或缺少可信副本时会停止。":"恢复会替换当前节点和规则，移除该版本没有的节点。失效的密钥不会恢复。","确认恢复",()=>{
                 manager.Recover();Nav.SelectedIndex=0;PaintPage();
             })).Name="RestoreProfile";
             if(manager.Version==0&&manager.Records.Count==0)
                 Add(offline,"从 0.6.0 复制已保存资料",()=>Alert("请先自行退出旧版。只从同一账户的 0.6.0 当前有效版本复制节点、分组、端口与规则。旧目录保持原样，授权不继承。","确认复制",()=>{
                     if(!manager.ImportPrevious())Alert("未复制。请确认旧版已退出、有有效资料，并且凭据完好。","知道了",()=>{});
                 }));
-            var port=Card("本机端口","填写 20000 至 65535 的数字，0 表示每次随机。端口被占用时停止连接。");
+            var port=Card("本机端口","可选 20000 至 65535，0 表示每次随机。固定端口配合保存的节点会加密保留应用密码，重连不用重新填写。端口被占用时停止连接，不自动换端口。");
+            if(manager.Port!=0&&manager.Records.Any(n=>n.Remember)){
+                Add(port,"更换应用密码",()=>Alert("原密码将失效。请在用到此入口的应用里更新密码。","确认更换",()=>{
+                    if(!manager.RotateEntry())SaveError();
+                    else Alert("旧密码已撤销。连接后可在首页查看新密码。","知道了",()=>{});
+                }));
+            }
             var value=new TextBox{Width=160,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,8,0,0),MaxLength=5,Text=manager.Port.ToString()};
             port.Children.Add(value);
             Add(port,"保存端口",()=>{

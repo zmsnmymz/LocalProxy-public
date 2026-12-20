@@ -37,6 +37,7 @@ internal sealed class LoopStation:IDisposable
     internal int DownloadHits=>Volatile.Read(ref downloadHits);
     internal enum Shape { Normal,Slow,Drip,Stall,Short,Chunked,Ambiguous,Redirect,NoHeaders }
     internal volatile Shape Response;
+    internal volatile bool DropProbe;
     internal TaskCompletionSource? BodyStarted;
     async Task ReplySample(Stream s,string proof,int bytes,CancellationToken ct){
         var shape=Response;
@@ -122,6 +123,7 @@ internal sealed class LoopStation:IDisposable
                 var q=await Read(s,stop.Token);
                 bool sample=q.Length==43&&q.EndsWith(":sample",StringComparison.Ordinal);
                 bool large=q.Length==42&&q.EndsWith(":large",StringComparison.Ordinal);
+                if(DropProbe&&Ports!=null&&((IPEndPoint)peer.Client.LocalEndPoint!).Port==Ports["probe.invalid"])return;
                 if(sample||large){
                     if(Ports!=null&&((IPEndPoint)peer.Client.LocalEndPoint!).Port==Ports[ExplicitPolicy.Download])
                         Interlocked.Increment(ref downloadHits);

@@ -1,4 +1,4 @@
-# LocalProxy 0.12.0 审阅指南
+# LocalProxy 0.13.0 审阅指南
 
 先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
 
@@ -13,9 +13,13 @@
 | 游戏页能证明什么 | [Coexistence](src/Desktop/Proxy/Coexistence.cs) · [GameSocketTable](src/Runtime/GameSocketTable.cs) · [GamePanel](src/Desktop/GamePanel.cs) |
 | 怎样复核离线行为 | [Specs](tests/Specs) · [样例数据](fixtures) · [编译与测试](README.md) |
 
+## 本轮相关代码
+
+- 0.13.0 · [存储检查点](src/Runtime/StoreCheckpoint.cs) · [本机资料库](src/Runtime/LocalStore.cs)
+
 ## 容易混淆的行为
 
-- 重建入口会签发新的会话密码，即使端口没变，原应用也可能需要更新认证。切换节点与断开重连要分开验证。
+- 已保存节点使用固定端口时，应用认证可以跨重连保留。随机端口仍按次更新。离线更换密码后，原认证失效。
 - 普通组故障时，只有专用线路仍可独立验证且共享状态可靠，专用组才可能继续工作。目标站验证成功也只说明该目标当时可达。
 - 规则预览、实验回放与实际代理入口分开实现。看到进程或套接字只能证明相应的观测事实。真实游戏动态放行保持关闭。
 - [PoolLab](src/PoolLab) 是合成实验。常规复核可以只构建解决方案、运行 Specs，无需导入真实资料、修改系统代理、启动桌面会话或登记 MCP。

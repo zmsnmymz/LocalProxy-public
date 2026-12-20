@@ -37,6 +37,7 @@ internal static class ClientWire
         throw new InvalidDataException();
     }
 }
+internal sealed class EntryOccupied():Exception("固定端口被占用，本次没有连接。请确认旧入口已退出，或到设置更换端口并更新应用里的代理地址。");
 internal sealed class EntryGate
 {
     readonly TcpListener listener;
@@ -45,11 +46,12 @@ internal sealed class EntryGate
     readonly HashSet<Task> clients=[];
     readonly Task loop;
     readonly int destination;
-    internal readonly string Password=SwitchCore.RandomHex();
+    internal readonly string Password;
     internal string Basic=>SwitchCore.Basic("v2:"+Password);
     internal readonly int Port;
     internal string Address=>"http://127.0.0.1:"+Port;
     internal readonly Meter Meter=new();
+    internal volatile PathWindow OrdinaryWindow=new(),PrivateWindow=new();
     internal readonly Coexistence Coexist;
     internal volatile int General=-1,Ai=-1;
     internal volatile bool AiOpen;
@@ -58,11 +60,13 @@ internal sealed class EntryGate
     internal string LastStep="";
     internal volatile bool Open;
     int checkPeer;
-    internal EntryGate(SwitchCore kernel,int testPort,Action changed,bool lab){
+    internal EntryGate(SwitchCore kernel,int testPort,Action changed,bool lab,string? appKey){
         core=kernel;destination=testPort;
+        Password=appKey??SwitchCore.RandomHex();
         Blocks=kernel.Routing?.Blocks??[];
         try{listener=Listener(kernel.Routing?.Port??0);}
-        catch(SocketException){throw new LineFailure("本机端口被占用，请关闭本次连接并改用随机端口。");}
+        catch(SocketException e)when(kernel.Routing is {Port:>0}&&e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied){throw new EntryOccupied();}
+        catch(SocketException){throw new LineFailure("本次入口无法监听，请检查设置中的端口。");}
         Port=Number(listener);
         Coexist=new(lab||testPort!=0,changed);
         loop=Task.Run(Accept);
@@ -136,7 +140,7 @@ internal sealed class EntryGate
             !host.Name.EndsWith(".local",StringComparison.Ordinal) && !host.Name.EndsWith(".localhost",StringComparison.Ordinal);
     }
     async Task Serve(TcpClient client,CancellationToken ct){
-        int flowId=0;
+        int flowId=0;PathWindow.Exchange? exchange=null;
         using(client)try{
             client.NoDelay=true;
             var app=client.GetStream();
@@ -166,23 +170,25 @@ internal sealed class EntryGate
             int peer=((IPEndPoint)client.Client.RemoteEndPoint!).Port;
             var checking=peer==Volatile.Read(ref checkPeer)&&Owner(peer,Port)==Environment.ProcessId;
             int node=ai?Ai:General;
+            var window=ai?PrivateWindow:OrdinaryWindow;
             LastStep="peer";if(!(ai?AiOpen:Open) && !checking){
                 Meter.Error("group_unavailable");
                 await Send(app,"HTTP/1.1 503 Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",budget);return;
             }
             LastStep="upstream";using var upstream=await core.Dial(route==null?authority:route.Map(h.Name!),budget);
             if(!checking&&(!(ai?AiOpen:Open)||node!=(ai?Ai:General)||Blocks!=snapshot))return;
+            if(!checking)exchange=new(window);
             flowId=Meter.Begin(node,ai,checking,peer);
             await Send(app,"HTTP/1.1 200 Connection established\r\n\r\n",budget);
             LastStep="copy";var remote=upstream.GetStream();
             using var flow=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var up=Meter.Pump(app,remote,true,flow.Token);
-            var down=Meter.Pump(remote,app,false,flow.Token);
+            var up=Meter.Pump(app,remote,true,flow.Token,exchange);
+            var down=Meter.Pump(remote,app,false,flow.Token,exchange);
             await Task.WhenAny(up,down);flow.Cancel();
             await Task.WhenAll(up,down);
         }catch(Exception e)when(e is IOException or SocketException or OperationCanceledException or UnauthorizedAccessException or
             ObjectDisposedException or InvalidDataException or InvalidOperationException or IndexOutOfRangeException or ArgumentException){if(flowId==0&&!ct.IsCancellationRequested)Meter.Error("handshake");}
-        finally{if(flowId!=0)Meter.End(flowId);}
+        finally{exchange?.End();if(flowId!=0)Meter.End(flowId);}
     }
     internal async Task Stop(){
         Open=AiOpen=false;stop.Cancel();listener.Stop();

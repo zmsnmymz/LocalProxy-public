@@ -16,7 +16,7 @@ internal sealed partial class Coordinator
     Grant? grant;
     long epoch;
     CancellationTokenSource? cancel;
-    bool writing,measuring;
+    bool writing,measuring,switching;
     internal Caller? LatestBridge;
     // A dictionary may recycle an older slot after a version change. Show only the submitted plan.
     string? latestId;
@@ -125,6 +125,7 @@ internal sealed partial class Coordinator
         if(caller.Channel!="desktop")Changed?.Invoke();
         return Answer(q,"preview",new{plan=p.Id,instance=Instance,baseVersion=Version,p.Generation,q.Action,p.From,p.To,q.Kind,
             q.Domain,q.Revision,p.Affected,unchanged=affected.SequenceEqual(["general"])?new[]{"dedicated"}:Array.Empty<string>(),
+            cancelImpact=download!=null||q.Action=="probe"?"stop_measurement":budget>=2&&(q.Action is "select" or "rollback")&&Link.Dedicated>=0?"pause_general_or_stop_all":"stop_session_if_in_flight",
             p.Disconnects,oldTunnels=p.Disconnects?"closed":"unchanged",requiresApproval=true,p.Deadline,p.Budget,
             q.Path,comparison=download==null?null:Comparison.Describe(Lab,download,q.Family,q.Path??"kernel"),
             target=budget==0?"none":Lab?"synthetic_loopback":q.Path=="entry"?"fixed_https_download":download!=null?Comparison.Host:"example.com",failure=download!=null?"stop_no_retry":budget==3?"reverify_previous_then_isolate_or_stop":budget==2?"reverify_or_stop":"no_fallback"});
@@ -152,6 +153,7 @@ internal sealed partial class Coordinator
         var cmd=p.Request;
         if((cmd.Action switch{"probe" or "compare" or "download"=>"probe","rollback"=>"rollback",_=>"apply"})!=q.Method)return Deny("wrong_operation");
         if(Busy||Editing||!CanManage())return Deny("busy");
+        if(!p.Disconnects&&Store!.Blocked)return Deny("recovery_required");
         grant=null;writing=true;measuring=cmd.Action is "probe" or "compare" or "download";
         cancellationSource=null;
         if(measuring)measurement=null;
@@ -160,17 +162,19 @@ internal sealed partial class Coordinator
         using var cts=cancel=new CancellationTokenSource();
         string result;
         try{
-            Store!.Begin(q.RequestId);
+            // Stopping never depends on disk health. Replay stays in this session only.
+            if(!p.Disconnects)Store!.Begin(q.RequestId);
             string code=await Execute(p,q.RequestId,cts.Token);
             bool success=code is "committed" or "saved_offline" or "entry_ready" or "verified" or "disconnected" or "measured";
-            if(!Store.Book.Recent.Any(x=>x.Operation==q.RequestId))Store.Outcome(q.RequestId,code,code=="verified"&&Records.All(x=>x.Remember));
+            if(!p.Disconnects&&!Store!.Book.Recent.Any(x=>x.Operation==q.RequestId))Store.Outcome(q.RequestId,code,code=="verified"&&Records.All(x=>x.Remember));
             Last=code;
             result=Answer(q,code,new{operation=q.RequestId,action=cmd.Action,cmd.Path,from=p.From,to=p.To,actual=Id(Link.Ready),ai=Id(Link.Dedicated),
                 Link.VerifiedAt,Link.AiVerifiedAt,scope=code=="recovery_failed"?"whole_session":Link.Isolated?"general":"explicit",generalReady=Link.Gateway?.Open==true,aiReady=Link.Gateway?.AiOpen==true,verified=Id(Link.Current),probe=measuring?measurement:null},success);
         }catch{
             if(!measuring&&Link.Active)await Link.Stop("无法保存本次状态，入口已关闭。请检查磁盘并使用离线恢复。");
             Last="write_failed";
-            try{Store!.Outcome(q.RequestId,Last);}catch{}
+            // No retry of a failed write. An unresolved journal belongs to explicit recovery.
+            if(!p.Disconnects)Store?.Abandon(q.RequestId);
             result=Deny(Last);
         }finally{writing=measuring=false;cancel=null;}
         operations[q.RequestId]=new(q,result);
@@ -185,8 +189,8 @@ internal sealed partial class Coordinator
             case "connect":
                 Prepare();Generation++;
                 await Link.Start(Nodes,Selected,p.Budget>0);
-                if(ct.IsCancellationRequested||!Link.Active)return ct.IsCancellationRequested?"cancelled":"connect_failed";
-                return Link.Current>=0?"verified":"entry_ready";
+                if(ct.IsCancellationRequested||!Link.Active)return ct.IsCancellationRequested?"cancelled":Link.PortConflict?"port_in_use":"connect_failed";
+                return Link.Isolated?"general_unavailable":Link.Current>=0?"verified":"entry_ready";
             case "disconnect":await Link.Stop();Generation++;return "disconnected";
             case "compare":case "download":return await Compare(q,op,ct);
             case "probe":return await Probe(Records.FindIndex(n=>n.Id==q.Node),ct);
@@ -208,8 +212,8 @@ internal sealed partial class Coordinator
         if(checkedLine){
             int i=Records.FindIndex(x=>x.Id==g);
             int previous=Link.Current;
-            Link.Hold=true;
-            try{await Link.Start(Nodes,i,true);}finally{Link.Hold=false;}
+            switching=true;Link.Hold=true;
+            try{await Link.Start(Nodes,i,true);}finally{switching=false;Link.Hold=false;}
             if(ct.IsCancellationRequested||p.Epoch!=epoch)return "cancelled";
             if(!Link.Active||Link.Gateway==null)return "recovery_failed";
             if(Link.Isolated)return "general_unavailable";

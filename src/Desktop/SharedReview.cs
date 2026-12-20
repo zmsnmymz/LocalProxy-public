@@ -89,6 +89,7 @@ public partial class Shell
             ActivateOwner(true);
             try{
                 if(flag.StartsWith("--v06-s",StringComparison.Ordinal))await ManagedSuite(flag[6..]);
+                else if(flag.StartsWith("--v13-",StringComparison.Ordinal))await VerifyThirteen(flag);
                 else if(flag=="--v12-coexist")await VerifyCoexistence();
                 else if(flag is "--v08-download" or "--v09-entry")await VerifyDownloads(flag=="--v09-entry");
                 else if(flag=="--v07-create")await SaveTrustFixture();

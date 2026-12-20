@@ -67,12 +67,10 @@ internal sealed class Coexistence(bool lab,Action notify)
         EntryClients? clients=null;
         try{signal=ReadPresence();}catch(Exception){}
         try{clients=EntryClients.Read(port,meter.AuthenticatedPeers());}catch(Exception){}
-        var old=Recent;
+        // Refresh the age labels on the same cadence, even if the process signal is unchanged.
         last=new(signal,clients,start,now);
         Samples++;
-        if(old==null||old.Presence!=signal||old.Clients!=clients){
-            try{notify();}catch(InvalidOperationException){}
-        }
+        try{notify();}catch(InvalidOperationException){}
     }
     internal void Clear(){last=null;Closed=true;}
 }
