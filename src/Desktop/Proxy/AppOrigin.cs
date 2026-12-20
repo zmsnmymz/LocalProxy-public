@@ -13,7 +13,7 @@ using static DshProxy.Desktop.Proxy.Wire;
 namespace DshProxy.Desktop.Proxy;
 
 // Instrument the destination, independently of the client's route reports.
-// Native requires the actual opt-in CLI as the socket owner. Proxy peers
+// Native requires the actual opt-in process as the socket owner. Proxy peers
 // are mapped by LoopStation from the verified upstream process and port.
 internal sealed class AppOrigin:IAsyncDisposable
 {
@@ -26,6 +26,7 @@ internal sealed class AppOrigin:IAsyncDisposable
     int accepted,native;
     internal volatile int Client;
     internal volatile bool Redirect;
+    internal volatile TaskCompletionSource? Waiting,Resume;
     internal volatile string LastPeer="none";
     internal string PublicCert=>Convert.ToBase64String(certificate.RawData);
     internal int NativePort=>Number(listener);
@@ -76,9 +77,14 @@ internal sealed class AppOrigin:IAsyncDisposable
             Require(first.StartsWith("GET /",StringComparison.Ordinal)&&first.EndsWith(" HTTP/1.1",StringComparison.Ordinal));
             string nonce=first[5..^9];
             var host=rows.Single(x=>x.StartsWith("Host: ",StringComparison.OrdinalIgnoreCase))[6..];
+            if(host.EndsWith(":"+NativePort,StringComparison.Ordinal))host=host.Split(':')[0];
             Require(mapped==null||mapped==host);
             Require(!rows.Any(x=>x.StartsWith("Proxy-Authorization:",StringComparison.OrdinalIgnoreCase)));
             Require(nonce.Length==36&&nonce.All(char.IsAsciiHexDigit)&&receipts.TryAdd(nonce,source));
+            if(Waiting is {} waiting){
+                waiting.TrySetResult();
+                await Resume!.Task.WaitAsync(ct);
+            }
             if(Redirect){
                 await Send(tls,"HTTP/1.1 302 Found\r\nLocation: https://www.bilibili.com.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",ct);
                 return;

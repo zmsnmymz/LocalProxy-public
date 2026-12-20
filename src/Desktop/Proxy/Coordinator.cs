@@ -65,6 +65,7 @@ internal sealed partial class Coordinator : IDisposable
     void Save(IReadOnlyList<LocalNode> rows,string? g,string? ai,int port,Block[] rules,string op,bool verified){
         if(rows.Count>32 || rows.Select(x=>x.Value.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=rows.Count ||
             rows.Select(x=>x.Id).Distinct().Count()!=rows.Count||rows.Select(x=>x.Value.Variant()).Distinct().Count()!=rows.Count||rules.Any(b=>!Policy.Accept(b)))throw new InvalidDataException();
+        Link.Gateway?.CancelCurl();
         Version=Store!.Commit(Version,rows,g,ai,port,rules,op,verified);
         Replace(rows,g,ai);Port=port;Rules=rules;available=Store.Available();
         if(Link.Gateway is {} gate)gate.Blocks=rules;
@@ -130,6 +131,7 @@ internal sealed partial class Coordinator : IDisposable
         if(Link.Active)_=Link.Stop();
     }
     internal void Revoke(){
+        Link.Gateway?.CancelCurl();
         grant=null;plans.Clear();epoch++;
         if(writing){
             CancelOperation("user_revoke");

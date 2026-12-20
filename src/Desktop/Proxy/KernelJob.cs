@@ -10,7 +10,7 @@ using static DshProxy.Desktop.Proxy.Wire;
 
 namespace DshProxy.Desktop.Proxy;
 
-// Every launch has a private, non-inheritable job. Only stdin and NUL reach the suspended child.
+// Every launch has a private, non-inheritable job. Only the specified pipes and NUL reach the suspended child.
 internal sealed class KernelJob:IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -35,6 +35,7 @@ internal sealed class KernelJob:IDisposable
     [DllImport("kernel32")]static extern void DeleteProcThreadAttributeList(nint list);
     [DllImport("kernel32")]static extern bool SetHandleInformation(nint h,int mask,int flags);
     [DllImport("kernel32",CharSet=CharSet.Unicode)]static extern SafeFileHandle CreateFileW(string path,uint access,uint sharing,nint attr,uint create,uint flags,nint templateFile);
+    [DllImport("kernel32",CharSet=CharSet.Unicode)]static extern bool QueryFullProcessImageNameW(nint process,uint flags,StringBuilder name,ref int length);
     nint handle;
     public KernelJob(){
         if(!Environment.Is64BitProcess || !OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
@@ -56,7 +57,10 @@ internal sealed class KernelJob:IDisposable
             }catch(IOException){}
         }
     }
-    public Process Launch(string exe,string dir,byte[] config,bool diagnose){
+    public Process Launch(string exe,string dir,byte[] config,bool diagnose)=>Start(exe,dir,config,diagnose,null,null);
+    internal Process LaunchCurl(string exe,string dir,byte[] config,AnonymousPipeServerStream results,Action<Process> bind)
+        =>Start(exe,dir,config,false,results,bind);
+    Process Start(string exe,string dir,byte[] config,bool diagnose,AnonymousPipeServerStream? results,Action<Process>? bind){
         using var input=new AnonymousPipeServerStream(PipeDirection.Out,HandleInheritability.Inheritable,65536);
         using var nul=CreateFileW("NUL",0x40000000,3,0,3,0,0);
         Require(!nul.IsInvalid && SetHandleInformation(nul.DangerousGetHandle(),1,1));
@@ -64,15 +68,18 @@ internal sealed class KernelJob:IDisposable
             Output=nul.DangerousGetHandle(),Error=nul.DangerousGetHandle()};
         var diagnostic=diagnose?new AnonymousPipeServerStream(PipeDirection.In,HandleInheritability.Inheritable,65536):null;
         if(diagnostic!=null)si.Output=si.Error=diagnostic.ClientSafePipeHandle.DangerousGetHandle();
+        if(results!=null)si.Output=results.ClientSafePipeHandle.DangerousGetHandle();
         var env=Marshal.StringToHGlobalUni(string.Join('\0',new[]{"APPDATA","HOME","LOCALAPPDATA","SystemDrive","SystemRoot","TEMP","TMP","USERPROFILE","WINDIR"}
             .Select(k=>k+"="+(k is "SystemDrive" or "SystemRoot" or "WINDIR"?Environment.GetEnvironmentVariable(k):dir)))+"\0\0");
         nuint bytes=0;InitializeProcThreadAttributeList(0,1,0,ref bytes);
-        var list=Marshal.AllocHGlobal((nint)bytes);var values=Marshal.AllocHGlobal(16);
+        var list=Marshal.AllocHGlobal((nint)bytes);int length=si.Output==si.Error?16:24;
+        var values=Marshal.AllocHGlobal(length);
         try{
             Require(InitializeProcThreadAttributeList(list,1,0,ref bytes));si.Attributes=list;
             Marshal.WriteIntPtr(values,0,si.Input);Marshal.WriteIntPtr(values,8,si.Output);
-            Require(UpdateProcThreadAttribute(list,0,0x20002,values,16,0,0));
-            var cmd=new StringBuilder($"\"{exe}\" -d \"{dir}\" -f -");
+            if(length==24)Marshal.WriteIntPtr(values,16,si.Error);
+            Require(UpdateProcThreadAttribute(list,0,0x20002,values,(nuint)length,0,0));
+            var cmd=results!=null?new StringBuilder($"\"{exe}\" -q --config -"):new StringBuilder($"\"{exe}\" -d \"{dir}\" -f -");
             Require(CreateProcessW(exe,cmd,0,0,true,0x08080404,env,dir,ref si,out var c));
             Process? child=null;
             try{
@@ -80,6 +87,13 @@ internal sealed class KernelJob:IDisposable
                 child=Process.GetProcessById(c.Pid);_=child.Handle;
                 input.DisposeLocalCopyOfClientHandle();
                 if(diagnostic!=null){diagnostic.DisposeLocalCopyOfClientHandle();_=Task.Run(()=>Capture(diagnostic));}
+                results?.DisposeLocalCopyOfClientHandle();
+                if(bind!=null){
+                    int chars=32768;
+                    var actual=new StringBuilder(chars);
+                    Require(QueryFullProcessImageNameW(c.Process,0,actual,ref chars)&&actual.ToString().Equals(exe,StringComparison.OrdinalIgnoreCase));
+                    bind(child);
+                }
                 Require(ResumeThread(c.Thread)!=uint.MaxValue);
                 input.Write(config);
                 return child;

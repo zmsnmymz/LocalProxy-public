@@ -86,7 +86,8 @@ public partial class Shell
         if(link.Message.Length>0&&!link.Busy)Card("连接提示",link.Message);
         if(interrupted)Card("上次可能没有正常结束","未恢复任何连接。请取消试用应用中的旧代理地址。无法确认归属的旧目录已保留，详见离线恢复说明。");
         if(link.Active && link.Gateway is {} gate && (gate.Open||gate.AiOpen)){
-            var app=Card("给一个应用使用",$"HTTP 代理  ·  {gate.Address}      用户名  v2\n适用于支持代理认证的 HTTPS 应用。断开后请在应用中取消此设置。");
+            var app=Card("给一个应用使用",$"HTTP 代理  ·  {gate.Address}      用户名  v2\n适用于支持代理认证的 HTTPS 应用。断开后请在应用中取消此设置。"+(!manager.Lab&&!synthetic&&manager.Attached?"\n也可把 HTTPS 清单 .txt 拖到这里，由 Windows curl 按规则分流。":""));
+            if(!manager.Lab&&!synthetic&&manager.Attached)AllowCurlList(app);
             Add(app,"复制代理地址",()=>{try{Clipboard.SetText(gate.Address);Footer.Text="已复制地址，未包含密码。";}catch{Footer.Text="复制失败，请手动填写上面的地址。";}});
             Add(app,manager.Port!=0&&manager.Records.Any(n=>n.Remember)?"查看应用密码":"查看本次密码",()=>ShowPassword(gate));
             if(!synthetic&&gate.Open)Add(app,"验证目标",()=>Confirm(link.Ready)).ToolTip="确认后仅访问 example.com";

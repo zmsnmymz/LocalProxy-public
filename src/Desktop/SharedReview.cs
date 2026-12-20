@@ -88,7 +88,8 @@ public partial class Shell
         if(flag!="--v06-first"){
             ActivateOwner(true);
             try{
-                if(flag=="--v14-routes")await VerifyApplication();
+                if(flag=="--v15-curl")await VerifyCurl();
+                else if(flag=="--v14-routes")await VerifyApplication();
                 else if(flag.StartsWith("--v06-s",StringComparison.Ordinal))await ManagedSuite(flag[6..]);
                 else if(flag.StartsWith("--v13-",StringComparison.Ordinal))await VerifyThirteen(flag);
                 else if(flag=="--v12-coexist")await VerifyCoexistence();
@@ -102,7 +103,7 @@ public partial class Shell
             }finally{
                 await manager.Disconnect();
                 trustStation?.Dispose();trustSix?.Dispose();
-                Note($"FINAL cores={OwnedCore.Running} clean={link.Clean}");Close();
+                Note($"FINAL cores={OwnedCore.Running} clean={link.Clean}");if(!leaving)Close();
             }
             return;
         }

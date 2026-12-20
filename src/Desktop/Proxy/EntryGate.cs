@@ -59,6 +59,8 @@ internal sealed class EntryGate
     internal string Target=>core.Routing?.Ports!=null?ExplicitPolicy.Ordinary+":443":destination>0?"127.0.0.1:"+destination:"example.com:443";
     internal string LastStep="";
     internal volatile bool Open;
+    internal CurlAccess? Curl;
+    internal void CancelCurl()=>Interlocked.Exchange(ref Curl,null)?.Stop();
     int checkPeer;
     internal EntryGate(SwitchCore kernel,int testPort,Action changed,bool lab,string? appKey){
         core=kernel;destination=testPort;
@@ -150,7 +152,12 @@ internal sealed class EntryGate
             var rows=(await Read(app,budget,true)).Split("\r\n");
             var req=rows[0].Split(' ');
             var auth=rows.Where(s=>s.StartsWith("Proxy-Authorization:",StringComparison.OrdinalIgnoreCase)).ToArray();
-            LastStep="auth";if(auth.Length!=1 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(auth[0][20..].Trim()),Encoding.ASCII.GetBytes("Basic "+Basic))){
+            int peer=((IPEndPoint)client.Client.RemoteEndPoint!).Port;
+            var ticket=Volatile.Read(ref Curl);
+            bool Auth(string basic)=>auth.Length==1&&CryptographicOperations.FixedTimeEquals(
+                Encoding.ASCII.GetBytes(auth[0][20..].Trim()),Encoding.ASCII.GetBytes("Basic "+basic));
+            bool batch=ticket!=null&&Auth(ticket.Basic)&&ticket.Owns(peer,Port);
+            LastStep="auth";if(!batch&&!Auth(Basic)){
                 Meter.Error("auth");await Send(app,"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"DshProxy\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",budget);return;
             }
             LastStep="target";
@@ -159,16 +166,17 @@ internal sealed class EntryGate
             var route=core.Routing;
             bool ai=route?.Policy.IsPrivate(h.Name??"")==true;
             var snapshot=Blocks;
+            int expectedPort=batch&&route?.Ports!=null?ticket!.TargetPort:443;
             bool valid=route==null?(destination>0?authority==Target:Allowed(authority)):
-                h.Kind==HostKind.Domain&&h.Name!=null&&h.Port==443&&authority.Equals(h.Name+":443",StringComparison.OrdinalIgnoreCase)
+                h.Kind==HostKind.Domain&&h.Name!=null&&h.Port==expectedPort&&authority.Equals(h.Name+":"+expectedPort,StringComparison.OrdinalIgnoreCase)
                 &&(route.Ports==null||route.Ports.ContainsKey(h.Name))&&h.Name!="probe.invalid"
                 &&route.Policy.Decide(h.Name,snapshot,route.Dedicated.Length>0).Action!="reject";
+            if(batch)valid&=ticket==Volatile.Read(ref Curl)&&ticket!.Allows(h.Name,ai);
             if(!valid||!ExplicitRequest.Valid(rows)){
                 Meter.Error("policy");
                 await Send(app,"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",budget);return;
             }
-            int peer=((IPEndPoint)client.Client.RemoteEndPoint!).Port;
-            var checking=peer==Volatile.Read(ref checkPeer)&&Owner(peer,Port)==Environment.ProcessId;
+            var checking=!batch&&peer==Volatile.Read(ref checkPeer)&&Owner(peer,Port)==Environment.ProcessId;
             int node=ai?Ai:General;
             var window=ai?PrivateWindow:OrdinaryWindow;
             LastStep="peer";if(!(ai?AiOpen:Open) && !checking){
@@ -176,6 +184,7 @@ internal sealed class EntryGate
                 await Send(app,"HTTP/1.1 503 Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",budget);return;
             }
             LastStep="upstream";using var upstream=await core.Dial(route==null?authority:route.Map(h.Name!),budget);
+            if(batch&&ticket!=Volatile.Read(ref Curl))return;
             if(!checking&&(!(ai?AiOpen:Open)||node!=(ai?Ai:General)||Blocks!=snapshot))return;
             if(!checking)exchange=new(window);
             flowId=Meter.Begin(node,ai,checking,peer);
@@ -191,7 +200,7 @@ internal sealed class EntryGate
         finally{exchange?.End();if(flowId!=0)Meter.End(flowId);}
     }
     internal async Task Stop(){
-        Open=AiOpen=false;stop.Cancel();listener.Stop();
+        CancelCurl();Open=AiOpen=false;stop.Cancel();listener.Stop();
         await loop.ConfigureAwait(false);
         Task[] live;lock(clients)live=clients.ToArray();
         await Task.WhenAll(live).ConfigureAwait(false);stop.Dispose();

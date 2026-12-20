@@ -148,6 +148,7 @@ internal sealed partial class Connection
         if(Busy||Stopping||idx<0||idx>=nodes.Count)return;
         var sync=SynchronizationContext.Current!;
         bool wasActive=Core!=null;pauseGeneral=false;PortConflict=false;
+        Gateway?.CancelCurl();
         int generation=++Serial,previous=Current;
         var action=Fault;Fault=Inject.None;
         var done=finished=new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -222,6 +223,7 @@ internal sealed partial class Connection
         if(Stopping)return ending??Task.CompletedTask;
         if(!Active)return Task.CompletedTask;
         FailureScope=reason.Contains("意外退出")?"whole_session":null;
+        Gateway?.CancelCurl();
         Stopping=true;Serial++;Message=reason;
         if(Gateway!=null)Gateway.Open=Gateway.AiOpen=false;
         work?.Cancel();

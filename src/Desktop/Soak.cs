@@ -33,7 +33,7 @@ public partial class Shell
         if(costs==null)return;
         SampleCost("stop-requested");
         try{costs?.Dispose();}catch(IOException){}
-        costs=null;Title="DshProxy V2   ·   0.14.0";
+        costs=null;Title="DshProxy V2   ·   0.15.0";
     }
     public async Task RunSoak(TimeSpan duration){
         if(live)return;
