@@ -237,7 +237,7 @@ public sealed class PersonalNode
         return IsPublicIpv4(bytes);
     }
 
-    static bool IsPublicIpv4(byte[] b)
+    internal static bool IsPublicIpv4(byte[] b)
     {
         if (b[0] is 0 or 10 or 127) return false;
         if (b[0] == 100 && b[1] is >= 64 and <= 127) return false;
@@ -256,7 +256,7 @@ public sealed class PersonalNode
         return true;
     }
 
-    static bool IsPublicCanonicalIpv6(string value)
+    internal static bool IsPublicCanonicalIpv6(string value)
     {
         if (value.Length is < 2 or > 45) return false;
         if (value.Contains('.') || value.Contains('%') || value.Contains('[') || value.Contains(']')) return false;

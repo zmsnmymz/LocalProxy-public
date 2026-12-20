@@ -4,7 +4,8 @@ using System.Collections.Concurrent;
 namespace DshProxy.Desktop.Proxy;
 
 internal sealed record Routing(ExplicitPolicy Policy,int[] Dedicated,int Ai,int Port,Block[] Blocks,Dictionary<string,int>? Ports){
-    internal string Map(string name)=>Ports==null?name+":443":"127.0.0.1:"+Ports[name];
+    internal string FixtureName(string name)=>Ports!=null&&Ports.ContainsKey(name)?name:SessionFixture.Carrier(name);
+    internal string Map(string name)=>Ports==null?name+":443":"127.0.0.1:"+Ports[FixtureName(name)];
 }
 internal sealed class Meter
 {

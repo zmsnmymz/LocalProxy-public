@@ -1,4 +1,4 @@
-# LocalProxy 0.15.0 审阅指南
+# LocalProxy 0.16.0 审阅指南
 
 先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
 
@@ -18,6 +18,7 @@
 - 0.13.0 · [存储检查点](src/Runtime/StoreCheckpoint.cs) · [本机资料库](src/Runtime/LocalStore.cs)
 - 0.14.0 · [应用分流](src/Core/AppPolicy.cs) · [下载客户端](src/Cli/AppFetch.cs)
 - 0.15.0 · [清单规则](src/Core/CurlBatchPolicy.cs) · [批次执行](src/Desktop/Proxy/CurlBatch.cs) · [拖放入口](src/Desktop/CurlDrop.cs)
+- 0.16.0 · [会话客户端](src/Runtime/SessionClient.cs) · [地址处理](src/Core/SessionAddress.cs) · [PowerShell 接入模块](scripts/LocalProxy.psm1)。模块需要与同版本的 Core.dll、Runtime.dll 放在同一目录。
 
 ## 容易混淆的行为
 

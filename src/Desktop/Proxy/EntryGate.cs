@@ -169,7 +169,7 @@ internal sealed class EntryGate
             int expectedPort=batch&&route?.Ports!=null?ticket!.TargetPort:443;
             bool valid=route==null?(destination>0?authority==Target:Allowed(authority)):
                 h.Kind==HostKind.Domain&&h.Name!=null&&h.Port==expectedPort&&authority.Equals(h.Name+":"+expectedPort,StringComparison.OrdinalIgnoreCase)
-                &&(route.Ports==null||route.Ports.ContainsKey(h.Name))&&h.Name!="probe.invalid"
+                &&(route.Ports==null||route.Ports.ContainsKey(route.FixtureName(h.Name)))&&h.Name!="probe.invalid"
                 &&route.Policy.Decide(h.Name,snapshot,route.Dedicated.Length>0).Action!="reject";
             if(batch)valid&=ticket==Volatile.Read(ref Curl)&&ticket!.Allows(h.Name,ai);
             if(!valid||!ExplicitRequest.Valid(rows)){

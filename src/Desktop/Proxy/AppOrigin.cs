@@ -27,6 +27,7 @@ internal sealed class AppOrigin:IAsyncDisposable
     internal volatile int Client;
     internal volatile bool Redirect;
     internal volatile TaskCompletionSource? Waiting,Resume;
+    internal volatile TaskCompletionSource? DuringTls,ContinueTls;
     internal volatile string LastPeer="none";
     internal string PublicCert=>Convert.ToBase64String(certificate.RawData);
     internal int NativePort=>Number(listener);
@@ -40,6 +41,7 @@ internal sealed class AppOrigin:IAsyncDisposable
         foreach(string s in new[]{ExplicitPolicy.Ordinary,ExplicitPolicy.Private,ExplicitPolicy.Similar,
             "store.steampowered.com.invalid","cdn.steamcontent.com.invalid","www.bilibili.com.invalid",
             "auth.gaijinent.com.invalid","nested.xz.pphimalayanrt.com.invalid"})names.AddDnsName(s);
+        foreach(var zone in SessionFixture.Zones)names.AddDnsName("*."+zone);
         request.CertificateExtensions.Add(names.Build());
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new("1.3.6.1.5.5.7.3.1")},true));
         using var generated=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddHours(1));
@@ -70,6 +72,10 @@ internal sealed class AppOrigin:IAsyncDisposable
         var ct=time.Token;
         try{
             using var tls=new SslStream(c.GetStream());
+            if(DuringTls is {} handshake){
+                handshake.TrySetResult();
+                await ContinueTls!.Task.WaitAsync(ct);
+            }
             await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{ServerCertificate=certificate,
                 EnabledSslProtocols=SslProtocols.Tls12,CertificateRevocationCheckMode=X509RevocationMode.NoCheck},ct);
             var rows=(await Read(tls,ct,true)).Split("\r\n");
@@ -78,7 +84,7 @@ internal sealed class AppOrigin:IAsyncDisposable
             string nonce=first[5..^9];
             var host=rows.Single(x=>x.StartsWith("Host: ",StringComparison.OrdinalIgnoreCase))[6..];
             if(host.EndsWith(":"+NativePort,StringComparison.Ordinal))host=host.Split(':')[0];
-            Require(mapped==null||mapped==host);
+            Require(mapped==null||mapped==host||mapped==SessionFixture.Carrier(host));
             Require(!rows.Any(x=>x.StartsWith("Proxy-Authorization:",StringComparison.OrdinalIgnoreCase)));
             Require(nonce.Length==36&&nonce.All(char.IsAsciiHexDigit)&&receipts.TryAdd(nonce,source));
             if(Waiting is {} waiting){

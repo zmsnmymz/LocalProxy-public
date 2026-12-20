@@ -151,7 +151,18 @@ internal sealed partial class Coordinator : IDisposable
         return await Handle(new Request("apply",Request.Id(),Plan:plan.Id),caller);
     }
     internal string? LastOperation;
+    bool ClientReady(){
+        try{return Attached&&Store?.Blocked==false&&CanManage()&&!Busy&&!Editing&&
+            Link.Gateway is {} gate&&gate.Blocks==Rules&&Link.Layout?.Policy==Policy&&(gate.Open||gate.AiOpen)&&
+            Link.Core?.Intact()==true&&Wire.Owner(gate.Port)==Environment.ProcessId;}
+        catch{return false;}
+    }
     object Status()=>new{
+        sessionClient=new{scope="opt_in_dotnet_https_443",stack="SocketsHttpHandler",mode="per_connection",
+            available=ClientReady(),
+            credential=Port!=0&&Records.Any(n=>n.Remember)?"fixed_revocable":"session",
+            availabilityBasis="local_session_only",changedPort="reauthenticate",installedClients="unknown",native="application_socket",fallback=false,
+            systemProxy=false,cache="no_reuse",existing="in_flight_may_finish",userAgent="application_only"},
         entryAuth=Port!=0&&Records.Any(n=>n.Remember)?"fixed_revocable":"session",
         entryIssue=Link.PortConflict&&Port==Link.Layout?.Port?"port_in_use":null,
         mode=!CanManage()?"inactive_view":Lab?"synthetic":"personal",active=Link.Active,busy=Busy,
@@ -213,6 +224,16 @@ internal sealed partial class Coordinator : IDisposable
     }
     internal async Task<string> Handle(Request q,Caller caller){
         if(lifetime.IsCancellationRequested)return Answer(q,"stopped",ok:false);
+        if(caller.Channel=="application"||q.Method=="application_route"){
+            if(!SessionQuery.Valid(q,caller,Link.Gateway?.Password)||
+               Lab&&Link.Station?.Application?.Client!=caller.Pid)
+                return Answer(q,"access_denied",ok:false);
+            if(Lab){
+                var origin=Link.Station!.Application!;
+                return Answer(q,"ok",new{application=ApplicationPath(q.Domain),origin.NativePort,origin.PublicCert});
+            }
+            return Answer(q,"ok",new{application=ApplicationPath(q.Domain)});
+        }
         if(q.Path!=null&&q.Method is not ("plan" or "probe"))return Answer(q,"invalid_path",ok:false);
         if(caller.Channel=="mcp"&&LatestBridge!=caller){
             LatestBridge=caller;

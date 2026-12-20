@@ -200,7 +200,7 @@ internal static class McpCodec
                         writer.WritePropertyName("serverInfo");
                         writer.WriteStartObject();
                         writer.WriteString("name", "DshProxy");
-                        writer.WriteString("version", "0.15.0");
+                        writer.WriteString("version", "0.16.0");
                         writer.WriteEndObject();
                         writer.WriteEndObject();
                     });

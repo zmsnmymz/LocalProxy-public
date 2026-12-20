@@ -25,7 +25,7 @@ public sealed record Request(string Method, string RequestId, int? Version=null,
     public static string Id()=>Guid.NewGuid().ToString("N");
     public static bool IsId(string? value)=>value!=null&&value.Length is >0 and <=48&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
     public static string Reply(Request q,string code,object? data=null,string? instance=null,int version=0,int generation=0,string evidence="local",bool ok=true)
-        => Json(new{protocol=1,product="0.15.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
+        => Json(new{protocol=1,product="0.16.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
             observedAt=DateTimeOffset.UtcNow,evidence,ok,code,data});
     public static string Fail(Request q,string code)=>Reply(q,code,ok:false);
 }
@@ -39,20 +39,25 @@ public static class LocalBus
     static readonly UTF8Encoding Utf=new(false,true);
     static readonly int DesktopSession=Process.GetCurrentProcess().SessionId;
     const PipeOptions Options=PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+    internal static string Installed=>Path.GetDirectoryName(typeof(LocalBus).Assembly.Location)??throw new UnauthorizedAccessException();
     static string Name(bool lab){
         using var user=WindowsIdentity.GetCurrent();
-        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v15-test/"+AppContext.BaseDirectory.ToUpperInvariant() :"/v15-personal");
+        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v16-test/"+Installed.ToUpperInvariant() :"/v16-personal");
         return "DshProxy.V2.1."+Convert.ToHexString(SHA256.HashData(Utf.GetBytes(key)))[..28];
     }
     static Caller Identify(int pid,bool server){
         using var p=Process.GetProcessById(pid);
         var exe=p.MainModule?.FileName??"";
-        if(p.HasExited||p.SessionId!=DesktopSession||
-           !string.Equals(Path.GetDirectoryName(exe),Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),StringComparison.OrdinalIgnoreCase))
-            throw new UnauthorizedAccessException();
+        if(p.HasExited||p.SessionId!=DesktopSession)throw new UnauthorizedAccessException();
+        if(!string.Equals(Path.GetDirectoryName(exe),Installed,StringComparison.OrdinalIgnoreCase)){
+            if(server)throw new UnauthorizedAccessException();
+            // Not an installed management client. Only the authenticated
+            // application-route query is accepted from this role.
+            return new("application",pid,p.StartTime.ToFileTimeUtc());
+        }
         string role=Path.GetFileName(exe) switch {
             "DshProxy.exe" when server=>"desktop","DshProxy.Cli.exe" when !server=>"cli",
-            "DshProxy.Mcp.exe" when !server=>"mcp", _=>throw new UnauthorizedAccessException()
+            "DshProxy.Mcp.exe" when !server=>"mcp", _ when !server=>"application", _=>throw new UnauthorizedAccessException()
         };
         return new(role,pid,p.StartTime.ToFileTimeUtc());
     }
@@ -111,6 +116,7 @@ public static class LocalBus
                     var caller=Identify(pid,false);
                     var q=JsonSerializer.Deserialize<Request>(await Read(pipe,8192,deadline.Token),Request.Format);
                     if(q==null||q.Method==null||q.Protocol!=1||!Request.IsId(q.RequestId)||caller!=Identify(pid,false))return;
+                    if((caller.Channel=="application")!=(q.Method=="application_route"))return;
                     // Once accepted the desktop finishes independently of the life of the requesting process.
                     deadline.CancelAfter(Timeout.Infinite);
                     var result=await dispatch(q,caller);

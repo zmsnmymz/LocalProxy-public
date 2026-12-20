@@ -43,7 +43,7 @@ internal readonly record struct TcpOwner(int State,uint Local,int Port,uint Remo
     [DllImport("iphlpapi.dll")]
     static extern uint GetExtendedTcpTable(byte[]? data,ref int size,bool order,int family,int kind,uint reserved);
     static int PortAt(ReadOnlySpan<byte> row,int offset)=>BinaryPrimitives.ReadUInt16BigEndian(row.Slice(offset,2));
-    internal static TcpOwner[] Table(bool peers=false)
+    internal static TcpOwner[] Table(bool peers=false,int? sessionPort=null)
     {
         int size=0, kind=peers?5:3;
         if(GetExtendedTcpTable(null,ref size,false,2,kind,0)!=122)throw new IdentityException();
@@ -60,7 +60,7 @@ internal readonly record struct TcpOwner(int State,uint Local,int Port,uint Remo
                 for(int i=0;i<count;i++){
                     var r=buf.AsSpan(4+i*24,24);
                     int port=PortAt(r,8);
-                    if(port is not (9090 or 18080 or 8896 or 10809))continue;
+                    if(sessionPort!=null?port!=sessionPort:port is not (9090 or 18080 or 8896 or 10809))continue;
                     rows.Add(new(BitConverter.ToInt32(r),BitConverter.ToUInt32(r[4..]),port,
                         BitConverter.ToUInt32(r[12..]),PortAt(r,16),BitConverter.ToInt32(r[20..])));
                 }

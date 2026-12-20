@@ -88,7 +88,8 @@ public partial class Shell
         if(flag!="--v06-first"){
             ActivateOwner(true);
             try{
-                if(flag=="--v15-curl")await VerifyCurl();
+                if(flag is "--v16-session" or "--v16-port")await VerifySession(flag=="--v16-port");
+                else if(flag=="--v15-curl")await VerifyCurl();
                 else if(flag=="--v14-routes")await VerifyApplication();
                 else if(flag.StartsWith("--v06-s",StringComparison.Ordinal))await ManagedSuite(flag[6..]);
                 else if(flag.StartsWith("--v13-",StringComparison.Ordinal))await VerifyThirteen(flag);

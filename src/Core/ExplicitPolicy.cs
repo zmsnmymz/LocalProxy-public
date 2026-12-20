@@ -26,8 +26,9 @@ public sealed class ExplicitPolicy
     public bool Accept(Block b)=>b.Kind is "exact" or "suffix" && Valid(b.Domain) && !IsPrivate(b.Domain)
         && !protectedNames.Any(p=>Below(p,b.Domain.ToLowerInvariant()));
     static bool Limited(Rule r)=>r.Core!=Route.General || r.Id is "DL" or "DL-EDGE" or "DL-CN" or "DL-LOCAL" or "DL-SUB";
-    // Only exact aliases in the isolated exercise have their suffix removed.
-    internal string RuleHost(string n)=>Test&&(n is "store.steampowered.com.invalid" or
+    // Only designated synthetic aliases in the isolated exercise lose their suffix.
+    internal string RuleHost(string n)=>Test&&(SessionFixture.Kind(n) is "store" or "cn" or "download" or "community"||
+        n is "store.steampowered.com.invalid" or
         "cdn.steamcontent.com.invalid" or "www.bilibili.com.invalid" or "auth.gaijinent.com.invalid" or
         "nested.xz.pphimalayanrt.com.invalid")?n[..^8]:n;
     public Verdict Decide(string? name,IEnumerable<Block> blocks,bool dedicated){
