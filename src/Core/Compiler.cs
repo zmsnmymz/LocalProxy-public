@@ -7,9 +7,11 @@ public static class Compiler
 {
     static readonly Lazy<string> Template = new(() =>
     {
+        using var helpers = typeof(Compiler).Assembly.GetManifestResourceStream("DshProxy.Core.pac-address.js")!;
+        using var prefix = new StreamReader(helpers);
         using var stream = typeof(Compiler).Assembly.GetManifestResourceStream("DshProxy.Core.pac.js")!;
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        return prefix.ReadToEnd() + reader.ReadToEnd();
     });
     internal static string PacBody=>Template.Value;
     public static string Endpoint(Entry entry) => entry == Entry.Phone ? "192.0.2.25:49191" : "127.0.0.1:49191";

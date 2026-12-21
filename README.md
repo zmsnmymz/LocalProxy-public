@@ -1,6 +1,6 @@
 # LocalProxy
 
-**0.23.0 · Windows x64 · .NET 10 · 个人自用源码快照**
+**0.24.0 · Windows x64 · .NET 10 · 个人自用源码快照**
 
 我想让桌面、命令行和 AI 助手管理同一个本机代理会话，同时给游戏和加速器留出原来的网络路径。这个仓库让不同的 AI 和人能对着同一版代码讨论问题。项目由 AI 协助开发和测试，代码里的工程名仍叫 `DshProxy`。
 
@@ -24,6 +24,7 @@
 - 运行 DshProxy.Cli.exe pac-rehearsal 可在本机回环环境检查 Windows 自动选路、缓存和实际接收端。退出码 3 表示预演已完成，仍需保留现有代理。两轮都观察到临时直连到期后旧地址仍走直连，部分回环请求还绕过了指定代理。尚无适合系统接管的通用认证入口，不修改系统设置。
 - 在隔离回环中，Windows 自带的 curl 8.13.0 接受一次私有配置，跟随六次跳转完成七次 HTTPS 请求。V2 调用 WinHTTP 核对代理选择。只更新 PAC 时，已启动的 curl 仍可能使用先前的直连例外。本机撤销并结束受管任务后，下一跳没有发出。系统接管仍关闭。
 - 在隔离回环实验中，Node.js 和 .NET 进程共用一个 HTTPS 代理端口，各自获得授权，建立新隧道时使用当前规则。撤销其中一个进程的授权后，另一个仍能访问。两个客户端均单独配置了证书信任，仅支持 HTTPS CONNECT。普通 HTTP、默认信任和系统代理接管仍未通过。
+- 用 pac-build 离线生成基础分流脚本，按域名补充桌面和手机各自的规则。六个受保护的域名后缀只返回代理。IPv6 的压缩和展开写法会先统一。命令只输出结果，保留现有系统设置。
 
 [查看版本变化](CHANGELOG.md)
 
@@ -37,13 +38,28 @@ dotnet build DshProxy.slnx -c Release --no-restore
 dotnet test tests/Specs/Specs.csproj -c Release --no-build --no-restore
 ```
 
-本次发布从独立目录构建，使用本地依赖缓存。Release 构建 0 警告、0 错误，Specs 1152 项通过，无跳过。以上结果覆盖这份快照的自动化测试，未验证公网质量、长时间运行或真实游戏加速。
+本次发布从独立目录构建，使用本地依赖缓存。Release 构建 0 警告、0 错误，Specs 1203 项通过，无跳过。以上结果覆盖这份快照的自动化测试，未验证公网质量、长时间运行或真实游戏加速。
 
 这里提供可编译的源码与测试。运行真实代理另需匹配的 Mihomo 内核与用户自己的配置。请保留内核身份校验。
 
+## 离线查看 PAC
+
+完成上面的构建后，可以在 PowerShell 7 中生成一份示例。命令只向终端输出数据，不启动代理，也不改 Windows 设置。示例端口 49191 不能说明本机已有服务在监听。
+
+~~~powershell
+$json = dotnet run --project src/Cli/Cli.csproj -c Release --no-build --no-restore -- pac-build --port 49191 --json
+if ($LASTEXITCODE -ne 0) { throw '编译 PAC 失败' }
+$result = $json | ConvertFrom-Json
+$bytes = [Convert]::FromBase64String($result.data.pacBase64)
+if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $result.data.sha256) { throw '摘要不符' }
+[Text.Encoding]::UTF8.GetString($bytes)
+~~~
+
+补充规则可通过 `--overlay-stdin` 传入，格式见 [StaticPacTests.cs](tests/Specs/StaticPacTests.cs)。公开快照使用脱敏样例，生成结果与个人配置会有差异。生成的脚本和 Base64 都能读出你写入的域名，请留在本地。
+
 ## 快照和维护范围
 
-- 仅包含 0.23.0 解决方案、测试、必要的示例数据和公开说明。两组分流样例中的 12 个域名已替换为示例域名，见 [审阅指南](REVIEW.md#快照范围)。
+- 仅包含 0.24.0 解决方案、测试、必要的示例数据和公开说明。两组分流样例中的 12 个域名已替换为示例域名，见 [审阅指南](REVIEW.md#快照范围)。
 - 不含真实节点配置、运行日志、私有提交历史、内部审查报告或安装包。本仓库保留已验收版本的公开快照。
 - 个人实验项目，不提供技术支持、更新承诺或生产可用性保证。暂不接收外部贡献。
 - 项目自有代码暂未授予开源许可。第三方组件沿用各自许可，见 [第三方声明](THIRD_PARTY.md)。

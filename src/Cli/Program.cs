@@ -10,6 +10,7 @@ try
     string cmd = args.FirstOrDefault() ?? "demo";
     if(OperatingSystem.IsWindows()&&args is ["fetch"])return await DshProxy.Cli.AppFetch.Run();
     if(OperatingSystem.IsWindows()&&args is ["--v14-client"])return await DshProxy.Cli.AppFetch.Exercise();
+    if(cmd=="pac-build")return DshProxy.Cli.PacBuild.Run(args);
     if(cmd=="game-check"){
         if(!GameProbe.TryCreate(args[1..],out var probe,out int samples)){
             Console.WriteLine(Request.Json(new {schema="game-sockets.v1",error="invalid_arguments"}));
@@ -120,7 +121,7 @@ try
             Console.WriteLine(run);
             return cells.Any(c=>c.Category=="未解释偏差") || explicitRows.Contains("未解释偏差") ? 3 : 0;
         default:
-            Console.WriteLine("baseline | evidence | experiment | pac-rehearsal | lease-loopback | game-check --pid PID[:UTC_TICKS] [--entry PORT:PID:UTC_TICKS] [--samples 1..5] | demo | generate | replay | diagnose | observe [1-60] [--inventory] | drill | explain <主机或别名> [--strict] [--phone|--explicit [--aria2]] [--local-down|--upstream-down]");
+            Console.WriteLine("baseline | evidence | experiment | pac-build --port N --json [--overlay-stdin] | pac-rehearsal | lease-loopback | game-check --pid PID[:UTC_TICKS] [--entry PORT:PID:UTC_TICKS] [--samples 1..5] | demo | generate | replay | diagnose | observe [1-60] [--inventory] | drill | explain <主机或别名> [--strict] [--phone|--explicit [--aria2]] [--local-down|--upstream-down]");
             return 2;
     }
     return 0;

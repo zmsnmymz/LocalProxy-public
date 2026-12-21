@@ -54,6 +54,7 @@ internal sealed partial class WinPac : IDisposable
         if(WinHttpSetTimeouts(h,1200,1200,1500,1500))return h;
         WinHttpCloseHandle(h);throw new InvalidOperationException();
     }
+    readonly string resultHost="127.0.0.1";
     readonly nint session,legacy;
     internal WinPac(){
         session=Open(true);
@@ -100,8 +101,8 @@ internal sealed partial class WinPac : IDisposable
                 for(int i=0;i<result.Count;i++){
                     var item=Marshal.PtrToStructure<Item>(result.Entries+i*Marshal.SizeOf<Item>());
                     if(item.Proxy==0)routes[i]="DIRECT";
-                    else if(item.Scheme==1&&Marshal.PtrToStringUni(item.Server)=="127.0.0.1")
-                        routes[i]="127.0.0.1:"+item.Port;
+                    else if(item.Scheme==1&&Marshal.PtrToStringUni(item.Server)==resultHost)
+                        routes[i]=resultHost+":"+item.Port;
                     else return Error(1);
                 }
                 return new(routes);

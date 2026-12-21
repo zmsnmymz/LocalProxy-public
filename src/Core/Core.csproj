@@ -1,3 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup><EmbeddedResource Include="pac.js" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="pac.js;pac-address.js;static-pac.js" />
+    <EmbeddedResource Include="../../fixtures/policy.json" LogicalName="DshProxy.Core.static-policy.json" />
+  </ItemGroup>
 </Project>
