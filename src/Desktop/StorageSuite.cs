@@ -17,7 +17,7 @@ public partial class Shell
         Require(manager.Lab&&!link.Active&&OwnedCore.Running==0);
         var s=manager.Store!;
         var dir=LocalStore.Home(true);
-        Note($"0.25.0 {mode} state={s.State} version={s.Book.Head} nodes={s.Items.Count} disconnected");
+        Note($"0.26.0 {mode} state={s.State} version={s.Book.Head} nodes={s.Items.Count} disconnected");
         var info=await Cli("status");Code(info,"ok");
         Code(await Cli("rescue","restore"),"writer_busy");
         if(mode=="--v06-missingkey"){

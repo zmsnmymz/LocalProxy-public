@@ -9,7 +9,7 @@ namespace DshProxy.Desktop;
 public partial class Shell
 {
     async Task VerifyGroupIsolation(){
-        Note("0.25.0 | split failures / owned loopback groups | no live services");
+        Note("0.26.0 | split failures / owned loopback groups | no live services");
         Require(manager.Lab&&manager.Version==0);
         using var station=new LoopStation();station.Multi();
         foreach(var name in new[]{"G1","G2","AI1","G3"})await station.Add(name,"",reviewToken);

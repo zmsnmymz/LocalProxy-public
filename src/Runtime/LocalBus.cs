@@ -25,7 +25,7 @@ public sealed record Request(string Method, string RequestId, int? Version=null,
     public static string Id()=>Guid.NewGuid().ToString("N");
     public static bool IsId(string? value)=>value!=null&&value.Length is >0 and <=48&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
     public static string Reply(Request q,string code,object? data=null,string? instance=null,int version=0,int generation=0,string evidence="local",bool ok=true)
-        => Json(new{protocol=1,product="0.25.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
+        => Json(new{protocol=1,product="0.26.0",requestId=IsId(q.RequestId)?q.RequestId:null,instance,version,generation,
             observedAt=DateTimeOffset.UtcNow,evidence,ok,code,data});
     public static string Fail(Request q,string code)=>Reply(q,code,ok:false);
 }
@@ -42,7 +42,7 @@ public static class LocalBus
     internal static string Installed=>Path.GetDirectoryName(typeof(LocalBus).Assembly.Location)??throw new UnauthorizedAccessException();
     static string Name(bool lab){
         using var user=WindowsIdentity.GetCurrent();
-        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v25-test/"+Installed.ToUpperInvariant() :"/v25-personal");
+        string key=user.User!.Value+"/"+DesktopSession+(lab?"/v26-test/"+Installed.ToUpperInvariant() :"/v26-personal");
         return "DshProxy.V2.1."+Convert.ToHexString(SHA256.HashData(Utf.GetBytes(key)))[..28];
     }
     [StructLayout(LayoutKind.Sequential)]

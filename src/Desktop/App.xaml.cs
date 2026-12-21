@@ -16,7 +16,7 @@ public partial class App : Application
             Directory.Exists(DshProxy.Runtime.LocalStore.Home(true))||Directory.Exists(Path.Combine(AppContext.BaseDirectory,"smoke")))){
             Shutdown(2);return;
         }
-        bool isolated=e.Args is ["--v25-isolated"];
+        bool isolated=e.Args is ["--v26-isolated"];
         bool managed=e.Args is ["--v23-entry" or "--v22-client" or "--v20-bus" or "--v19-chain" or "--v18-secure" or "--v18-client" or "--v18-port" or "--v18-revoke" or "--v17-client" or "--v17-port" or "--v17-revoke" or "--v17-standard" or "--v16-session" or "--v16-port" or "--v15-curl" or "--v14-routes" or "--v13-stop" or "--v13-paths" or "--v13-keys" or "--v13-upgrade" or "--v12-coexist" or "--v09-entry" or "--v08-download" or "--v07-create" or "--v07-trust" or "--v07-fault" or "--v07-upgrade" or "--v06-first" or "--v06-suite" or
             "--v06-s01" or "--v06-s02" or "--v06-s03" or "--v06-s04" or "--v06-s05" or "--v06-s06" or "--v06-s07" or "--v06-s10" or "--v06-vault" or "--v06-reopen" or "--v06-crash" or "--v06-recovered" or "--v06-missingkey"];
         bool routeTest=e.Args is ["--v05-first" or "--v05-test" or "--v05-crash" or "--v05-resume" or "--v05-cost" or "--v05-missing" or "--v05-exit"];
