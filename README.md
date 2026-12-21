@@ -1,6 +1,6 @@
 # LocalProxy
 
-**0.24.0 · Windows x64 · .NET 10 · 个人自用源码快照**
+**0.25.0 · Windows x64 · .NET 10 · 个人自用源码快照**
 
 我想让桌面、命令行和 AI 助手管理同一个本机代理会话，同时给游戏和加速器留出原来的网络路径。这个仓库让不同的 AI 和人能对着同一版代码讨论问题。项目由 AI 协助开发和测试，代码里的工程名仍叫 `DshProxy`。
 
@@ -25,6 +25,7 @@
 - 在隔离回环中，Windows 自带的 curl 8.13.0 接受一次私有配置，跟随六次跳转完成七次 HTTPS 请求。V2 调用 WinHTTP 核对代理选择。只更新 PAC 时，已启动的 curl 仍可能使用先前的直连例外。本机撤销并结束受管任务后，下一跳没有发出。系统接管仍关闭。
 - 在隔离回环实验中，Node.js 和 .NET 进程共用一个 HTTPS 代理端口，各自获得授权，建立新隧道时使用当前规则。撤销其中一个进程的授权后，另一个仍能访问。两个客户端均单独配置了证书信任，仅支持 HTTPS CONNECT。普通 HTTP、默认信任和系统代理接管仍未通过。
 - 用 pac-build 离线生成基础分流脚本，按域名补充桌面和手机各自的规则。六个受保护的域名后缀只返回代理。IPv6 的压缩和展开写法会先统一。命令只输出结果，保留现有系统设置。
+- 现有 Python 服务可直接接入 PAC 分发组件。它只接收与宿主批准的摘要相符的静态正文，桌面可选用本地临时规则，手机只替换代理地址。桌面和其他连接分别限额，组件本身不监听端口，也不记录访问地址。
 
 [查看版本变化](CHANGELOG.md)
 
@@ -57,9 +58,22 @@ if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cn
 
 补充规则可通过 `--overlay-stdin` 传入，格式见 [StaticPacTests.cs](tests/Specs/StaticPacTests.cs)。公开快照使用脱敏样例，生成结果与个人配置会有差异。生成的脚本和 Base64 都能读出你写入的域名，请留在本地。
 
+## 本地验证 PAC 分发
+
+在仓库根目录完成 Release 编译后，用 PowerShell 7 和 Python 3.12 运行下面的命令。测试只用本机回环地址和示例规则，完成后关闭自己的监听端口。
+
+~~~powershell
+$cli = (Resolve-Path 'src/Cli/bin/Release/net10.0').Path
+New-Item -ItemType Directory -Force "$cli/scripts" | Out-Null
+Copy-Item -LiteralPath 'scripts/pac_transport' -Destination "$cli/scripts" -Recurse -Force
+python -I -B -S scripts/verify-25.py --package "$cli"
+~~~
+
+结果应包含 `PASS 122`。需要嵌入现有服务时，请先读[接入说明](scripts/pac_transport/README.md)。由宿主单独指定允许加载的静态规则摘要，示例测试值只适用于这个仓库的测试数据。
+
 ## 快照和维护范围
 
-- 仅包含 0.24.0 解决方案、测试、必要的示例数据和公开说明。两组分流样例中的 12 个域名已替换为示例域名，见 [审阅指南](REVIEW.md#快照范围)。
+- 仅包含 0.25.0 解决方案、测试、必要的示例数据和公开说明。两组分流样例中的 12 个域名已替换为示例域名，见 [审阅指南](REVIEW.md#快照范围)。
 - 不含真实节点配置、运行日志、私有提交历史、内部审查报告或安装包。本仓库保留已验收版本的公开快照。
 - 个人实验项目，不提供技术支持、更新承诺或生产可用性保证。暂不接收外部贡献。
 - 项目自有代码暂未授予开源许可。第三方组件沿用各自许可，见 [第三方声明](THIRD_PARTY.md)。

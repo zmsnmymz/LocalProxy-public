@@ -1,4 +1,4 @@
-# LocalProxy 0.24.0 审阅指南
+# LocalProxy 0.25.0 审阅指南
 
 先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
 
@@ -27,6 +27,7 @@
 - 0.22.0 · [分流判断](src/Core/ClientPac.cs) · [应用授权](src/Desktop/Proxy/ClientPermit.cs) · [客户端实验](src/Desktop/ClientPacSuite.cs)
 - 0.23.0 · [连接判断](src/Core/SessionConnect.cs) · [入口授权](src/Desktop/Proxy/SessionEntry.cs) · [双客户端实验](src/Desktop/SessionEntrySuite.cs)
 - 0.24.0 · [命令行](src/Cli/PacBuild.cs) · [规则编译](src/Core/StaticPac.cs) · [模板](src/Core/static-pac.js) · [回归测试](tests/Specs/StaticPacTests.cs)
+- 0.25.0 · [集成说明](scripts/pac_transport/README.md) · [分发组件](scripts/pac_transport/lp_pac.py) · [回执核对](scripts/pac_transport/__init__.py) · [回环测试](scripts/verify-25.py)
 
 ## 容易混淆的行为
 

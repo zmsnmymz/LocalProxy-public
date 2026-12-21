@@ -89,7 +89,7 @@ public static class SessionClient
             string text=await LocalBus.Call(q,fixture!=null,p=>peer=p).WaitAsync(TimeSpan.FromSeconds(4),ct).ConfigureAwait(false);
             using var doc=JsonDocument.Parse(text);
             var r=doc.RootElement;
-            Check(peer?.Channel=="desktop"&&r.GetProperty("ok").GetBoolean()&&r.GetProperty("product").GetString()=="0.24.0"&&
+            Check(peer?.Channel=="desktop"&&r.GetProperty("ok").GetBoolean()&&r.GetProperty("product").GetString()=="0.25.0"&&
                 r.GetProperty("evidence").GetString()==(fixture==null?"v2":"loopback"));
             var data=r.GetProperty("data");
             if(fixture!=null)Check(data.GetProperty("nativePort").GetInt32()==fixture.Port&&
