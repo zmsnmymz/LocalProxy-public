@@ -12,7 +12,7 @@ namespace DshProxy.Desktop;
 public partial class Shell
 {
     async Task VerifyDownloads(bool entrySuite){
-        Note("0.26.0 | synthetic signed loopback only | independent CLI and MCP");
+        Note("0.27.0 | synthetic signed loopback only | independent CLI and MCP");
         Require(manager.Lab&&manager.Version==0);
         using var station=new LoopStation();station.Multi();
         foreach(bool six in new[]{false,true}){

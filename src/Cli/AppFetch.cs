@@ -31,7 +31,7 @@ internal static partial class AppFetch
         var r=doc.RootElement;
         if(r.GetProperty("code").GetString()=="not_running")throw new NoDesktop();
         Require(owner?.Channel=="desktop"&&r.GetProperty("ok").GetBoolean()&&
-            r.GetProperty("product").GetString()=="0.26.0"&&r.GetProperty("evidence").GetString()==(lab?"loopback":"v2"));
+            r.GetProperty("product").GetString()=="0.27.0"&&r.GetProperty("evidence").GetString()==(lab?"loopback":"v2"));
         var path=r.GetProperty("data").GetProperty("application").Deserialize<AppRoute>(Request.Format)!;
         Require(!path.Fallback&&path.Scope=="opt_in_https_443"&&path.Action is "general" or "dedicated" or "native" or "reject");
         if(path.Action!="reject"){
