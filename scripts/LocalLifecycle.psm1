@@ -86,6 +86,8 @@ function Get-Roles($snap) {
     foreach($role in 'Main','Pool'){
         $id=$snap[$role+'Id']
         if($snap[$role] -ceq 'Ready' -and $snap[$role+'Lock'] -ceq 'Held' -and $id){$pair[$role]=Get-Stamp $id}
+        elseif($role -ceq 'Main' -and $AllowMainRepair -and $Action -eq 'Trigger' -and
+               $snap.Main -ceq 'Partial' -and $snap.MainLock -ceq 'Held' -and $id){$pair.Main=Get-Stamp ('partial/'+$id)}
         elseif($snap[$role] -ceq 'Missing' -and $snap[$role+'Lock'] -ceq 'Free' -and !$id){$pair[$role]=''}
         else{throw 'role_unverified'}
     }
@@ -128,7 +130,8 @@ function Invoke-LocalLifecycle {
         [string]$RequestId='',
         [Parameter(Mandatory)][scriptblock]$ReadState,
         [scriptblock]$Apply,
-        [scriptblock]$Verify
+        [scriptblock]$Verify,
+        [switch]$AllowMainRepair
     )
     $ErrorActionPreference='Stop'
     $rec=$lock=$null
@@ -226,7 +229,12 @@ function Invoke-LocalLifecycle {
         if($rec.Phase -in 'Pausing','Resuming' -and $rec.Session -cne $login){throw 'session_changed'}
         if($Action -eq 'Trigger'){
             if($first.Login -cne 'Limited' -or $first.Supervisor -cne 'Limited'){throw 'limited_pair_required'}
-            if(!$pair.Main -and !$pair.Pool){
+            if($first.Main -ceq 'Partial'){
+                # Explicit host opt-in. Same writer, pause gate and durable pending
+                # as Start. Never describe a running half as an absent role.
+                $plan=@('Main')
+                $op='Repair'
+            }elseif(!$pair.Main -and !$pair.Pool){
                 if(!$first.NewLogin -or $login -cin $rec.Logins){throw 'both_missing'}
                 $cold=$true
                 $plan='Main','Pool'
@@ -287,7 +295,7 @@ function Invoke-LocalLifecycle {
             if($ok -isnot [bool] -or !$ok){throw 'unconfirmed_action'}
             $after=Read-Evidence
             $actual=Get-Roles $after
-            if(($op -eq 'Start') -ne [bool]$actual[$role]){throw 'effect_missing'}
+            if(($op -ne 'Stop') -ne [bool]$actual[$role] -or ($op -eq 'Repair' -and $after.Main -cne 'Ready')){throw 'effect_missing'}
             $rec.Current[$role]=$actual[$role]
             Assert-Current $after $rec.Current
             $rec.Pending=''

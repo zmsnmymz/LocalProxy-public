@@ -67,13 +67,19 @@ public partial class Shell
         Heading.Text=index==0?"我的代理":"我的节点";
         Footer.Text=synthetic?"合成验证  ·  只在本机回环传递测试请求，未访问公网或 V1。":
             "仅供设置了此代理的应用使用  ·  收至托盘保持运行，退出则断开。";
+        bool firstUse=manager.Attached&&!manager.Lab&&!synthetic&&!link.Active&&!manager.Busy&&
+            manager.Store!.State=="ok"&&manager.Version==0&&manager.Records.Count==0;
+        if(firstUse){
+            var welcome=Card("这是独立的新资料库","如果用过 0.19.0，请在首次保存前导入。旧版资料仍在原处。新用户可直接添加节点。");
+            Add(welcome,"从 0.19.0 导入已保存资料",ImportSavedNineteen).Name="WelcomeImport";
+        }
         if(index==0){
             Dashboard.Visibility=Visibility.Visible;
             HeroHint.Text=synthetic?"本机验证   /   Hysteria2":"仅供设置了此代理的应用使用";
             HeroTitle.Text=link.Active?link.Stage:"尚未连接";
             HeroInfo.Text=link.Busy?"正在处理  ·  "+Compact(link.Candidate):
                 link.Current>=0?"最近一次目标验证  ·  "+link.Confirmed:link.Isolated?"普通新连接已暂停。请选择其他通用节点恢复。":link.Active?"只有应用主动使用此地址才会通过选定节点联网。":
-                personal.Count==0?"先添加一条 Hysteria2 线路，其他应用保持原有设置。":"连接后可直接打开独立 Edge，其他应用保持原有设置。";
+                firstUse?"从 0.19.0 导入，或添加新线路。":personal.Count==0?"先添加一条 Hysteria2 线路，其他应用保持原有设置。":"连接后可直接打开独立 Edge，其他应用保持原有设置。";
             PowerText.Text=link.Stopping?"断开中":link.Busy?"取消":link.Active?"断开":"连接";
             Power.ToolTip=link.Active?"关闭入口和已有隧道":"启动个人代理，仅供主动设置的应用使用";
             AutomationProperties.SetName(Power,PowerText.Text);

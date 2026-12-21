@@ -53,6 +53,13 @@ public partial class Shell
         Add(box,"权限与恢复",()=>Nav.SelectedIndex=5);
         if(manager.Latest is {Origin:not "desktop"})Add(box,"核对待批准的操作",()=>Nav.SelectedIndex=5);
     }
+    void ImportSavedNineteen(){
+        Alert("请先退出 0.19.0。只导入同一账户当前保存的节点、分组、端口与规则。旧资料保持原样，应用密码会更换，不继承授权或自动连接。","确认导入",()=>{
+            if(!manager.ImportPrevious(nineteen:true))
+                Alert("未完成导入。请确认旧版已退出、原资料完整且新版尚未保存配置。无法确认时，请先回旧版检查。","知道了",()=>{});
+            else Alert("资料已导入，仍处于断开状态。连接后请在已配置的应用中更新代理密码。","知道了",()=>{Nav.SelectedIndex=0;PaintPage();});
+        });
+    }
     void AgentCard(){
         Footer.Text="仅管理本机 V2  ·  授权与 V1、系统代理和示例演示分开";
         var p=manager.Latest;
@@ -94,11 +101,7 @@ public partial class Shell
                 manager.Recover();Nav.SelectedIndex=0;PaintPage();
             })).Name="RestoreProfile";
             if(manager.Version==0&&manager.Records.Count==0){
-                Add(offline,"从 0.19.0 导入已保存资料",()=>Alert("请先退出旧版。仅导入同一账户当前保存的节点、分组、端口与规则，旧资料不变。应用密码将更换，不继承授权，也不会自动连接。","确认导入",()=>{
-                    if(!manager.ImportPrevious(nineteen:true))
-                        Alert("导入未完成。请确认旧版已退出、保存的资料完整且新版资料库为空。可在旧版检查恢复后重试。","知道了",()=>{});
-                    else Alert("已导入，仍处于断开状态。连接后请在其他已配置的应用中更新代理密码。","知道了",()=>{Nav.SelectedIndex=0;PaintPage();});
-                })).Name="ImportNineteen";
+                Add(offline,"从 0.19.0 导入已保存资料",ImportSavedNineteen).Name="ImportNineteen";
                 Add(offline,"从 0.6.0 复制已保存资料",()=>Alert("请先自行退出旧版。只从同一账户的 0.6.0 当前有效版本复制节点、分组、端口与规则。旧目录保持原样，授权不继承。","确认复制",()=>{
                     if(!manager.ImportPrevious())Alert("未复制。请确认旧版已退出、有有效资料，并且凭据完好。","知道了",()=>{});
                 }));

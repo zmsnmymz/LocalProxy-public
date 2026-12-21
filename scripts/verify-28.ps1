@@ -15,7 +15,7 @@ function LocalPath([string]$value){
 }
 $dir=LocalPath $NewDirectory
 $path=LocalPath $Module
-if((Test-Path -LiteralPath $dir) -or (Get-FileHash -LiteralPath $path).Hash -cne 'FF357C13144770FC38183F62C6AE8F7372B60D67FB7D9A3424D4129FE8E80AA5'){throw 'wrong module or directory'}
+if((Test-Path -LiteralPath $dir) -or (Get-FileHash -LiteralPath $path).Hash -cne '8AB30449870590148EB947AFB76BFB4B5FBE05D69C4EAB24562BC24B1F1C39DD'){throw 'wrong module or directory'}
 [void](New-Item -Path $dir -ItemType Directory -ErrorAction Stop)
 Import-Module -Name $path -Force
 $rows=[Collections.Generic.List[object]]::new()

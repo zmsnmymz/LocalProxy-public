@@ -14,7 +14,7 @@ public partial class Shell
 {
     async Task VerifyThirteen(string flag){
         Require(manager.Lab&&!link.Active&&manager.Version==0);
-        Note("0.28.0 | isolated "+flag[6..]+" | self-owned synthetic loopback");
+        Note("1.0.0 | isolated "+flag[6..]+" | self-owned synthetic loopback");
         switch(flag){
             case "--v13-stop":await LockedStops();return;
             case "--v13-paths":await VerifyPaths();return;

@@ -64,13 +64,16 @@ internal sealed partial class EntryGate
     internal CurlAccess? Curl;
     internal void CancelCurl()=>Interlocked.Exchange(ref Curl,null)?.Stop();
     int checkPeer;
-    internal EntryGate(SwitchCore kernel,int testPort,Action changed,bool lab,string? appKey){
+    internal static TcpListener Reserve(int port){
+        try{return Listener(port);}
+        catch(SocketException e)when(port>0&&e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied){throw new EntryOccupied();}
+        catch(SocketException){throw new LineFailure("本次入口无法监听，请检查设置中的端口。");}
+    }
+    internal EntryGate(TcpListener reserved,SwitchCore kernel,int testPort,Action changed,bool lab,string? appKey){
         core=kernel;destination=testPort;
         Password=appKey??SwitchCore.RandomHex();
         Blocks=kernel.Routing?.Blocks??[];
-        try{listener=Listener(kernel.Routing?.Port??0);}
-        catch(SocketException e)when(kernel.Routing is {Port:>0}&&e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied){throw new EntryOccupied();}
-        catch(SocketException){throw new LineFailure("本次入口无法监听，请检查设置中的端口。");}
+        listener=reserved;
         Port=Number(listener);
         Coexist=new(lab||testPort!=0,changed);
         loop=Task.Run(Accept);

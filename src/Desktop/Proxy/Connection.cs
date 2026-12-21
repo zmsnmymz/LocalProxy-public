@@ -155,8 +155,12 @@ internal sealed partial class Connection
         using var cancellation=work=new();
         var ct=cancellation.Token;
         Message="";Candidate=idx;Clean=false;
+        System.Net.Sockets.TcpListener? reserved=null;
         try{
             if(Core==null){
+                // Bind once, before creating a child. A busy fixed port must
+                // leave the other instance alone. Never probe then rebind.
+                reserved=EntryGate.Reserve(Layout?.Port??0);
                 Update("正在核验内核");
                 var lines=Station?.Lines.ToArray()??nodes.Select(x=>new Upstream{Label=x.Name,Node=x}).ToArray();
                 var core=Core=new SwitchCore();
@@ -167,9 +171,10 @@ internal sealed partial class Connection
                 launch.CancelAfter(TimeSpan.FromSeconds(12));
                 await core.Start(lines,Station?.Port??0,launch.Token,Layout);
                 Check(generation,ct);
-                Gateway=new(core,Station?.Port??0,()=>sync.Post(_=>{
+                Gateway=new(reserved,core,Station?.Port??0,()=>sync.Post(_=>{
                     if(Core==core&&!Stopping)CoexistenceChanged?.Invoke();
                 },null),Layout?.Policy.Test==true,AppKey);
+                reserved=null; // the gate now owns this exact listener
                 if(Layout is {Ai:>=0} layout){
                     using var sub=CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
                     sub.CancelAfter(4500);
@@ -204,7 +209,7 @@ internal sealed partial class Connection
                 FailureScope="whole_session";Message=issue;await Release();Update("未连接");
             }
         }finally{
-            RefreshStandard();work=null;done.TrySetResult();Changed?.Invoke();
+            reserved?.Stop();RefreshStandard();work=null;done.TrySetResult();Changed?.Invoke();
         }
     }
     async Task Release(){

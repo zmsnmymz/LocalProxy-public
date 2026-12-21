@@ -80,3 +80,18 @@ def one_round(host):
 - 仅接受对应候选原件且 `s.round_id == c.round_id` 的成功。状态 `s.mode` 为 active（存在数字中继）、process（程序层，可能有独立实例例外）、off、pending、expired、cancelled、conflict、invalid、clock 或 load_failed。检查 `file_confirmed`、`assurance`、`count` 和超限丢弃数 `overflow`。常规提供者没有加载后摘要，保留 `engine_sha256=None` 和 `engine_digest_unavailable`。文件与刷新证据不能证明内核逐行生效。只有独立原生摘要确实匹配才可标记 `engine_digest_matched`。
 - 没有可用的本轮证据时仅给静态。采集异常、撤销、退出时立刻 `call(gate.cancel)`，停止提交旧轮。宿主处理占位刷新或已批准的回退并单独记录结果，失败要报告可能残留。绝不把异常、超时或失败的刷新编码为 None。若在免刷确认时发现二次读数漂移，先撤销再于新轮完整刷新，不在原轮重新签发。对已发出的回包、旧缓存、既有连接和内核文件，cancel 无追溯能力。
 - 新版本号取 `call(gate.status).version`，由宿主决定何时更新既有桌面 URL。门限从 begin 起五秒，到点即失效。语义变化立即撤销旧正文，跨上轮截止的待确认帧作废。截止时新开轮次仍有完整五秒。相同语义仅靠新证据续期，满 90 秒后由新确认换版，正文内绝对有效窗 120 秒。重复 GET 不续期。不要缓存回调结果或把例外拼到手机模板。Windows 可能在旧 URL 继续使用旧决策，甚至新会话也可能复用。
+
+## 1.0 本地分发回执
+
+已有宿主可在同一可信进程、同一门和时钟下核对刚从桌面路径收到的完整响应。响应须与当前服务实例绑定，直接通过本地套接字收取，不能走系统代理、请求重定向或复用旧缓存。先限制超时、头和正文长度，拒绝重复标记及长度不符。不要把正文、地址或版本参数记入日志。
+
+~~~python
+from pac_transport.receipt import desktop_reply
+
+reply = desktop_reply(static=body, approved=pins, gate=gate,
+                      mono_ms=now_mono, wall_ms=now_wall,
+                      code=response_status, tag=single_generation_header,
+                      body=received_bytes)
+~~~
+
+body 是同版编译器经 verified_body 及独立批准摘要确认的静态字节。gate 必须是实际分发用的 UuGate。tag 取 X-LocalProxy-PAC 的唯一字符串值。只接受 200、代际 2 和当前有效的完整预期正文。读回不会续签，超过原采集时限按静态判断。若采集跨越发布或撤销，保守视为未通过，不能因此重启仍在的服务。资料不全给 Unknown，确定不符给 Failed。外部脚本无法证明当前临时段时同样保持 Unknown，不能去掉未知片段后放行。仅将回执分类给宿主，服务归属和当前写权仍需独立核实。
