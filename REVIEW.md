@@ -1,4 +1,4 @@
-# LocalProxy 0.27.0 审阅指南
+# LocalProxy 0.28.0 审阅指南
 
 先记录所读版本的提交号。需要复核同一个问题时，使用该提交的固定链接。
 
@@ -30,6 +30,7 @@
 - 0.25.0 · [集成说明](scripts/pac_transport/README.md) · [分发组件](scripts/pac_transport/lp_pac.py) · [回执核对](scripts/pac_transport/__init__.py) · [回环测试](scripts/verify-25.py)
 - 0.26.0 · [判定模块](scripts/pac_transport/uu.py) · [集成说明](scripts/pac_transport/README.md) · [更新与撤销测试](scripts/verify-26.py)
 - 0.27.0 · [启动与恢复模块](scripts/LocalLifecycle.psm1) · [接入说明](scripts/LocalLifecycle.md) · [独立回环测试](scripts/verify-27.ps1)
+- 0.28.0 · [诊断与恢复说明](scripts/LocalLifecycle.md) · [中断与恢复测试](scripts/verify-28.ps1)
 
 ## 容易混淆的行为
 

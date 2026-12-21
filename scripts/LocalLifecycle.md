@@ -39,3 +39,36 @@ Apply 接受 `($op,$role,$expectedId,$context)`。只收 Start 或 Stop 与 Main
 L 或 S 已禁用时，U 与 H 不代替它们。模块不重开任务，不能经此入口启动、停止在跑角色或恢复原角色。角色本来未获许可且已缺席时，不补开它。状态记录与暂停前提均需核对。已保存意图但尚未动作时，仍可显式取消本次请求。
 
 从原触发到完成回调均需有界。Shared 合并登录文件的不同来路，不据此归因。锁忙不自动重试。状态和见证路径不可重定向或复用 r2 旧目录，宿主负责防替换、硬链接和旧启动器绕行。摘要能发现单侧回放，不能证明双目录一致回放或不可信回调。保留至多 960 个登录摘要，达到边界时停止接受新登录，另行核对维护。桌面、任务令牌和系统真实接入须另验。
+
+## 0.28.0 · 执行前后如何区分
+
+- 写入 Pending 后的最后一次取证失败，当前调用立即阻断。只有仍由本调用持有同一写锁、意图与独立见证都和原写入逐字节一致、且程序尚未进入该次 Apply，才清掉这一次预留。保留原请求、阶段、已确认动作和已用登录。仅首次冷启动尚未实际发起时释放该次冷启动资格。
+- 后续同向调用从头取证，不自动重试。一次也未行动的暂停仍可按原 RequestId 显式取消。第二个动作前出错时，已完成的第一个动作不回滚、不重复。是否仍有资格执行后半步，取决于本次来源、锁、角色和业务证据。
+- 已经进入 Apply 后，抛错、不返回严格布尔真、动作后读回失败或写入不明都不自动清除预留。此前版本遗留的 Pending 同样不可推断成未执行。即使请求没有收到回执也不能删记录重放。两份持久材料若被一起完整回放，仍需外部证据。
+
+- Status 取证后、Verify 之后的最后一次复读后都须再次核对原始意图、独立见证与写锁。即使无需再写入，收尾中断也会阻断本次调用。模块不自动修补损坏文件。
+
+## 单角色诊断
+
+~~~powershell
+$health = Get-LocalRoleHealth -Evidence @{
+    AsOfMs = $firstObservedMs
+    Guard = 'Owned'
+    Lock = 'Owned'
+    Service = 'Owned'
+    Reply = 'Ok'
+} -NowMs $nowMs
+~~~
+
+输入恰好五个键。两个毫秒数均为同一单调时基的非负 Int32 或 Int64。年龄必须至少 0 且小于 5000 毫秒。Guard 取 Owned、Absent 或 Unknown，Lock 取 Owned、Free 或 Unknown。两者 Owned 代表核实的守护且锁归该实例。Service 取 Owned、Present、Absent 或 Unknown。Present 仅证明存在，Owned 必须核实服务归属。Reply 取 Ok、Failed、None 或 Unknown，分别指目标回执通过、明确业务失败、未测或不适用、无法判定。超时或归因不明不能冒充明确业务失败。
+
+| 条件 | State | Role |
+|---|---|---|
+| 守护、锁、服务均 Owned，回执 Ok | LocalReady | Ready |
+| 同样的归属证据，回执 Failed | Broken | Broken |
+| 无守护、锁 Free，服务 Owned 或 Present | ServiceOnly | Unknown |
+| 守护与锁 Owned，服务明确缺席且无成功回执 | GuardOnly | 仅 Failed 映射 Broken，其余 Unknown |
+| 两侧均确证 Absent、锁 Free、回执 None | Missing | Missing |
+| 过期、冲突、字段非法或其他证据不足 | Unknown | Unknown |
+
+State 分开说明在场关系，Reason 是固定分类。Role 供宿主构造原有 Main 或 Pool 字段，其余身份、锁和业务仍须核实。不向 21 键中添加字段。函数没有 I/O，不读系统时间或启动服务，不授予任何动作许可。LocalReady 仅证明本地回执，不能证明公网或端到端业务。

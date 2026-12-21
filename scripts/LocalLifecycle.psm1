@@ -18,7 +18,25 @@ function Get-LocalFolder([string]$Value) {
     $path
 }
 
+
+# The lock must still be the same open handle, and both files must be the
+# exact pair we last read or successfully wrote. No repair on disagreement.
+function Assert-IntentPair {
+    if(![object]::ReferenceEquals($lock,$saved.Writer) -or !$lock.CanWrite -or
+       $lock.SafeFileHandle.IsClosed -or $lock.SafeFileHandle.IsInvalid){throw 'writer_lost'}
+    foreach($p in $base,$witness,$lockPath,$statePath,$headPath){
+        if([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint){throw 'linked'}
+    }
+    if(([IO.FileInfo]::new($statePath)).Length -gt 65536 -or ([IO.FileInfo]::new($headPath)).Length -ne 64 -or
+       !$saved.Json.Equals($utf.GetString([IO.File]::ReadAllBytes($statePath)),[StringComparison]::Ordinal) -or
+       !(Get-Stamp $saved.Json).Equals($utf.GetString([IO.File]::ReadAllBytes($headPath)),[StringComparison]::Ordinal)){
+        throw 'intent_drift'
+    }
+}
+
 function Save-Intent {
+    if($saved.Json){Assert-IntentPair}
+    elseif([IO.File]::Exists($statePath) -or [IO.File]::Exists($headPath)){throw 'not_empty'}
     $rec.Serial++
     $json=ConvertTo-Json -InputObject $rec -Depth 5 -Compress
     if($json.Length -gt 65536){throw 'record_limit'}
@@ -31,6 +49,8 @@ function Save-Intent {
         [IO.File]::Move($temp,$file,$true)
         if([IO.File]::ReadAllText($file,$utf) -cne $text){throw 'write_mismatch'}
     }
+    $saved.Json=$json
+    Assert-IntentPair
 }
 
 function Read-Evidence {
@@ -134,6 +154,7 @@ function Invoke-LocalLifecycle {
         $access=if($init){'OpenOrCreate'}else{'Open'}
         try{$lock=[IO.File]::Open($lockPath,$access,'ReadWrite','None')}
         catch [IO.IOException]{if([IO.File]::Exists($lockPath)){return Get-Outcome Wait writer_busy};throw 'uninitialized'}
+        $saved=@{Writer=$lock;Json=$null}
         if($init){
             if(@([IO.Directory]::EnumerateFileSystemEntries($base)|Where-Object {$_ -ine $lockPath}).Count -or
                @([IO.Directory]::EnumerateFileSystemEntries($witness)).Count){throw 'not_empty'}
@@ -153,9 +174,11 @@ function Invoke-LocalLifecycle {
            $r.Phase -cnotin 'Running','Paused','Pausing','Resuming' -or $r.Changed -isnot [bool] -or
            $r.Pending -isnot [string] -or $r.Logins -isnot [array] -or $r.Request -isnot [string] -or
            $r.Owner -cnotmatch '^[0-9A-F]{64}$'){throw 'invalid_intent'}
+        $saved.Json=$json
         $rec=$r
         if($rec.Pending){throw 'unconfirmed_action'}
         $first=Read-Evidence
+        Assert-IntentPair
         if($first.Flight -ceq 'Pending'){return Get-Outcome Wait pending}
         if($Action -eq 'CancelPause'){
             if($rec.Phase -cne 'Pausing' -or $rec.Changed -or !$RequestId -or $rec.Request -cne $RequestId){throw 'cancel_denied'}
@@ -249,13 +272,14 @@ function Invoke-LocalLifecycle {
                 $snap=Read-Evidence
                 Assert-Current $snap $rec.Current
             }catch{
-                if($reserve){
-                    $rec.Logins=@($rec.Logins | Where-Object {$_ -cne $login})
-                    $rec.Pending=''
-                    Save-Intent
-                }
+                # Apply has not been entered. Retire only this attempt, preserving
+                # any prior confirmed effects and their consumed login.
+                if($reserve){$rec.Logins=@($rec.Logins | Where-Object {$_ -cne $login})}
+                $rec.Pending=''
+                Save-Intent
                 throw
             }
+            Assert-IntentPair
             $context=[pscustomobject]@{Identity=$snap.Identity;LoginId=$snap.LoginId;Role=$role;Operation=$op
                 Phase=$rec.Phase;Serial=$rec.Serial;RequestId=$rec.Request}
             $actions++
@@ -273,6 +297,8 @@ function Invoke-LocalLifecycle {
         Assert-Current (Read-Evidence) $rec.Current
         try{$ok=& $Verify $finish}catch{$ok=$false}
         Assert-Current (Read-Evidence) $rec.Current
+        # A successful check can be read-only. There may be no next Save-Intent.
+        Assert-IntentPair
         if($ok -isnot [bool] -or !$ok){
             if($rec.Phase -in 'Pausing','Resuming'){return Get-Outcome $rec.Phase verification_missing}
             throw 'verification_failed'
@@ -291,4 +317,48 @@ function Invoke-LocalLifecycle {
     }finally{if($lock){$lock.Dispose()}}
 }
 
-Export-ModuleMember -Function Invoke-LocalLifecycle
+
+# Pure projection. Clock, observations and permissions are independent caller inputs.
+function Get-LocalRoleHealth {
+    [CmdletBinding(PositionalBinding=$false)]
+    param([object]$Evidence,[object]$NowMs)
+    $r=[pscustomobject]@{State='Unknown';Role='Unknown';Reason='invalid_evidence'}
+    if(($Evidence -isnot [hashtable] -and $Evidence -isnot [Collections.Specialized.OrderedDictionary]) -or
+        $Evidence.psbase.Count -ne 5){return $r}
+    $e=@{}
+    $fields=[string[]]('AsOfMs','Guard','Lock','Service','Reply')
+    foreach($key in $Evidence.psbase.Keys){
+        if($key -isnot [string] -or [array]::IndexOf($fields,$key) -lt 0){return $r}
+        $value=$Evidence[$key]
+        if($key -cne 'AsOfMs' -and ($value -isnot [string] -or $value -cnotmatch '\A[A-Za-z]{2,7}\z')){return $r}
+        $e[$key]=$value
+    }
+    foreach($t in $e.AsOfMs,$NowMs){
+        if(($t -isnot [int] -and $t -isnot [long]) -or $t -lt 0){return $r}
+    }
+    if($e.AsOfMs -gt $NowMs){$r.Reason='future';return $r}
+    if($NowMs-$e.AsOfMs -ge 5000){$r.Reason='stale';return $r}
+    if($e.Guard -cnotin 'Owned','Absent','Unknown' -or $e.Lock -cnotin 'Owned','Free','Unknown' -or
+       $e.Service -cnotin 'Owned','Present','Absent','Unknown' -or $e.Reply -cnotin 'Ok','Failed','None','Unknown'){return $r}
+
+    $r.Reason='unverified'
+    if($e.Guard -ceq 'Absent' -and $e.Lock -ceq 'Free'){
+        if($e.Service -cin 'Owned','Present'){
+            $r.State='ServiceOnly';$r.Reason='service_without_guard'
+        }elseif($e.Service -ceq 'Absent' -and $e.Reply -ceq 'None'){
+            $r.State=$r.Role='Missing';$r.Reason='both_absent'
+        }
+    }elseif($e.Guard -ceq 'Owned' -and $e.Lock -ceq 'Owned'){
+        if($e.Service -ceq 'Owned' -and $e.Reply -ceq 'Ok'){
+            $r.State='LocalReady';$r.Role='Ready';$r.Reason='local_reply'
+        }elseif($e.Service -ceq 'Owned' -and $e.Reply -ceq 'Failed'){
+            $r.State=$r.Role='Broken';$r.Reason='business_failed'
+        }elseif($e.Service -ceq 'Absent' -and $e.Reply -cne 'Ok'){
+            $r.State='GuardOnly';$r.Reason='guard_without_service'
+            if($e.Reply -ceq 'Failed'){$r.Role='Broken'}
+        }
+    }
+    $r
+}
+
+Export-ModuleMember -Function Invoke-LocalLifecycle,Get-LocalRoleHealth
