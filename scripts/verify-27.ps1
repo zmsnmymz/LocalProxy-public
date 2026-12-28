@@ -18,7 +18,7 @@ function Get-LocalFixturePath([string]$Path){
     }
     return $abs
 }
-$expectedModule='8AB30449870590148EB947AFB76BFB4B5FBE05D69C4EAB24562BC24B1F1C39DD'
+$expectedModule='6095F89DD3C966464EFB56575CE33A2306FBE35454848A759BD946771BCD6417'
 $expectedChild='59A54EFB20E21692CFD74B465E398A99CD6DCC4AA4E58D155EF0BC48C8611D56'
 $source=Get-LocalFixturePath $Module
 $childSource=Get-LocalFixturePath (Join-Path $PSScriptRoot 'lifecycle/ReceiptChild.ps1')

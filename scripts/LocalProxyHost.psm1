@@ -108,7 +108,8 @@ function Invoke-LocalProxyHost {
         [Parameter(Mandatory)][scriptblock]$Capture,
         [string]$Root,[string]$WitnessDirectory,
         [ValidateSet('Manual','Shared','Supervisor')][string]$Origin='Manual',[string]$RequestId='',
-        [scriptblock]$StartMain,[scriptblock]$StartPool,[scriptblock]$StopMain,[scriptblock]$StopPool,[scriptblock]$RepairMain
+        [scriptblock]$StartMain,[scriptblock]$StartPool,[scriptblock]$StopMain,[scriptblock]$StopPool,[scriptblock]$RepairMain,
+        [switch]$ReconcileStart,[switch]$RecoverMissing
     )
     $ErrorActionPreference='Stop'
     $box=@{Capture=$Capture;Read=${function:Get-HostFrame};Last=$null;Why='';Retain=@{};First=$true
@@ -150,7 +151,8 @@ function Invoke-LocalProxyHost {
                 ($phase -ceq 'Running' -or ($fresh.Main -ceq 'Missing' -and $fresh.Pool -ceq 'Missing'))
         }.GetNewClosure()
         $options=@{Root=$Root;WitnessDirectory=$WitnessDirectory;Action=$Action;Origin=$Origin;RequestId=$RequestId
-            ReadState=$read;Apply=$apply;Verify=$verify;AllowMainRepair=$box.Repair}
+            ReadState=$read;Apply=$apply;Verify=$verify;AllowMainRepair=$box.Repair
+            ReconcileStart=$ReconcileStart;RecoverMissing=$RecoverMissing}
         $answer=Invoke-LocalLifecycle @options
         if($answer.Reason -ceq 'evidence_failed' -and $box.Why){$answer.Reason=$box.Why}
     }

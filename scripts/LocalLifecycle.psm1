@@ -131,13 +131,17 @@ function Invoke-LocalLifecycle {
         [Parameter(Mandatory)][scriptblock]$ReadState,
         [scriptblock]$Apply,
         [scriptblock]$Verify,
-        [switch]$AllowMainRepair
+        [switch]$AllowMainRepair,
+        [switch]$ReconcileStart,
+        [switch]$RecoverMissing
     )
     $ErrorActionPreference='Stop'
     $rec=$lock=$null
     $actions=0
     try{
         if(($Action -eq 'Trigger') -ne ($Origin -ne 'Manual')){throw 'origin_mismatch'}
+        if(($ReconcileStart -and $Action -ne 'Trigger') -or
+           ($RecoverMissing -and (!$ReconcileStart -or $Origin -ne 'Supervisor'))){throw 'recovery_origin'}
         $base=Get-LocalFolder $Root
         $witness=Get-LocalFolder $WitnessDirectory
         if(($base+'\').StartsWith($witness+'\',[StringComparison]::OrdinalIgnoreCase) -or
@@ -179,7 +183,9 @@ function Invoke-LocalLifecycle {
            $r.Owner -cnotmatch '^[0-9A-F]{64}$'){throw 'invalid_intent'}
         $saved.Json=$json
         $rec=$r
-        if($rec.Pending){throw 'unconfirmed_action'}
+        $unresolved=!!$rec.Pending
+        if($unresolved -and (!$ReconcileStart -or $rec.Phase -cne 'Running' -or
+           $rec.Pending -cnotin 'Start/Main','Start/Pool','Repair/Main')){throw 'unconfirmed_action'}
         $first=Read-Evidence
         Assert-IntentPair
         if($first.Flight -ceq 'Pending'){return Get-Outcome Wait pending}
@@ -203,6 +209,34 @@ function Invoke-LocalLifecycle {
             return Get-Outcome $rec.Phase record_only
         }
         $login=Get-Stamp $first.LoginId
+        if($unresolved -or $RecoverMissing){
+            # Only a cooperating, exclusive host can opt in. No rollback of the
+            # login ledger, no time-based expiry and no replay of a stop.
+            if($rec.Phase -cne 'Running' -or $rec.Request -or $rec.Session -or
+               !$first.AllGated -or !$first.MainAllowed -or !$first.PoolAllowed -or
+               $first.Login -cne 'Limited' -or $first.Supervisor -cne 'Limited' -or
+               !$Apply -or !$Verify){throw 'recovery_denied'}
+            if($unresolved){
+                $tag=$rec['PendingLogin']
+                if($null -ne $tag -and ($tag -isnot [string] -or $tag -cnotmatch '^[0-9A-F]{64}$' -or
+                   $tag -cnotin $rec.Logins)){throw 'invalid_reservation'}
+                $target=$rec.Pending.Split('/')[1]
+                $successor=$tag -and $tag -cne $login -and $first.NewLogin -and $login -cnotin $rec.Logins
+                if(!$RecoverMissing -and !$successor -and $first[$target] -cne 'Ready'){
+                    throw 'unconfirmed_action'
+                }
+            }
+            Assert-Current (Read-Evidence) $pair
+            Assert-IntentPair
+            if($unresolved){
+                # Capture the verified inventory, not the previous desired state.
+                # Missing roles still follow the normal per-role reservation flow.
+                $rec.Current=$pair
+                $rec.Pending=''
+                $rec.Remove('PendingLogin')
+                Save-Intent
+            }
+        }
         $cold=$false
         # A witnessed running role rules out a later cold start for this login.
         if($login -cnotin $rec.Logins -and (!$first.NewLogin -or $pair.Main -or $pair.Pool)){
@@ -234,9 +268,10 @@ function Invoke-LocalLifecycle {
                 # as Start. Never describe a running half as an absent role.
                 $plan=@('Main')
                 $op='Repair'
+                if($ReconcileStart -and $Origin -eq 'Supervisor' -and !$pair.Pool){$plan+='Pool'}
             }elseif(!$pair.Main -and !$pair.Pool){
-                if(!$first.NewLogin -or $login -cin $rec.Logins){throw 'both_missing'}
-                $cold=$true
+                if(!$RecoverMissing -and (!$first.NewLogin -or $login -cin $rec.Logins)){throw 'both_missing'}
+                $cold=$login -cnotin $rec.Logins
                 $plan='Main','Pool'
             }elseif(!$pair.Main){$plan=@('Main')}
             elseif(!$pair.Pool){
@@ -269,12 +304,16 @@ function Invoke-LocalLifecycle {
             Save-Intent
         }
         foreach($role in $plan){
+            # A pending repair can leave the forwarder absent as well. Only
+            # start it after the surviving main instance and repair were verified.
+            if($op -eq 'Repair' -and $role -eq 'Pool'){$op='Start'}
             Assert-Current (Read-Evidence) $rec.Current
             # Only reserve a cold start once all preconditions are known. The reservation
             # and first pending action share a write. Never undo after entering Apply.
             $reserve=$cold -and !$actions
             if($reserve){Add-Login}
             $rec.Pending="$op/$role"
+            if($ReconcileStart){$rec['PendingLogin']=$login}
             Save-Intent
             try{
                 $snap=Read-Evidence
@@ -284,6 +323,7 @@ function Invoke-LocalLifecycle {
                 # any prior confirmed effects and their consumed login.
                 if($reserve){$rec.Logins=@($rec.Logins | Where-Object {$_ -cne $login})}
                 $rec.Pending=''
+                if($ReconcileStart){$rec.Remove('PendingLogin')}
                 Save-Intent
                 throw
             }
@@ -299,6 +339,7 @@ function Invoke-LocalLifecycle {
             $rec.Current[$role]=$actual[$role]
             Assert-Current $after $rec.Current
             $rec.Pending=''
+            if($ReconcileStart){$rec.Remove('PendingLogin')}
             $rec.Changed=$true
             Save-Intent
         }
