@@ -107,12 +107,10 @@ def status():
         s = native.status()
     except Exception:
         s = {"ready": False, "state": "unknown", "endpoint": native.ADDRESS}
-    rules = len(build_rules())
-    if p.get("stage") == "active":
-        try:
-            rules = len(native.load_source()["rules"])
-        except (Failure, TypeError, KeyError):
-            pass
+    try:
+        rules = len(native.load_source()["rules"])
+    except (Failure, TypeError, KeyError):
+        rules = None
     return {"primary": p, "secondary": s, "state": p["state"], "ready": p["ready"],
             "endpoint": "127.0.0.1:10809", "rules": rules, "memory_mib": p["memory_mib"]}
 

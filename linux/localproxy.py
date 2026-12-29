@@ -38,6 +38,22 @@ def guard_message(action):
     return "10809 状态未知，请稍后刷新。"
 
 
+def resume():
+    # The operation belongs to a short-lived user service so closing a panel
+    # or terminal cannot strand it halfway through a network change.
+    module = native.ENTRY.with_name("managed.py")
+    if not GUARD.is_file() or not module.is_file() or control.primary()["stage"] != "restored":
+        raise native.Failure("仅能在已回滚且配置未改动时重新启用分流。")
+    args = ["/usr/bin/systemd-run", "--user", "--wait", "--collect", "--quiet",
+            "-p", "UMask=0077", "-p", "NoNewPrivileges=yes", "-p", "LimitCORE=0",
+            "-p", "RuntimeMaxSec=120", sys.executable, "-I", "-B", str(module), "--resume", "--apply"]
+    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=130)
+    primary = control.primary()
+    if result.returncode or not primary.get("guarded") or primary.get("stage") != "active":
+        raise native.Failure("未确认分流恢复。请查看主入口状态，确认网络正常且独立代理已停止后重试。")
+    return "10809 已重新启用上次验收的分流，断网保护正常。"
+
+
 def summary():
     base = guard_message("status") if GUARD.is_file() else None
     try:
@@ -137,6 +153,7 @@ def main():
     for key, hint in (("panel", "打开 KDE 管理面板"), ("check", "离线验证源配置和内核"),
                       ("stop", "停止独立代理"),
                       ("dashboard", "本机状态、节点、流量与规则命中摘要"),
+                      ("resume", "回滚后重新验收并启用分流"),
                       ("rollback", "将 10809 恢复到本次切换前的配置"),
                       ("selftest", "离线检查策略"), ("mcp", "运行只读 stdio MCP")):
         sub.add_parser(key, help=hint)
@@ -214,6 +231,8 @@ def main():
             print("精确进程匹配仅在域名与私网规则未命中后生效。Wine、Proton 或内核可能无法识别。")
             print("使用 localproxy process --test 离线实测，使用 localproxy uu 查看 UU 接管情况。")
             print(report["note"])
+        case "resume":
+            print(resume())
         case "rollback":
             if not GUARD.is_file():
                 raise native.Failure("未安装 10809 回滚工具，未更改配置。")
@@ -260,7 +279,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (native.Failure, control.guard.Failure) as error:
-        target = sys.stdout if sys.argv[1:2] in (["uu"], ["process"]) else sys.stderr
+        target = sys.stdout if sys.argv[1:2] in (["uu"], ["process"], ["resume"]) else sys.stderr
         if sys.argv[1:2] == ["uu"] and "--json" in sys.argv:
             print(json.dumps({"error": str(error)}, ensure_ascii=False), file=target)
         else:

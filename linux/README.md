@@ -53,6 +53,8 @@ localproxy run --route download -- curl -I https://example.org
 - 查看定时器请执行 `systemctl --user status localproxy-guard.timer`。
 - `~/.local/state/localproxy-guard/` 下的配置备份含凭据，仅限本机当前用户使用。请勿上传或复制到仓库。
 
+回滚后网络稳定时，可在「工具与恢复」点「重新启用分流」，或运行 `localproxy resume`。请先停止 17890 独立代理。只有当前文件和原备份相同、候选内容与上次验收记录完全一致、原回滚保护可用时才允许切换。先在 17890、17991 和 17992 试跑，再热加载主入口，复核实际规则、入口和外网可达性。如果配置有其他改动会停止，不会原地覆盖。该操作只能手动发起。
+
 ## 独立测试与游戏中继
 
 `localproxy start` 启动独立代理，`localproxy probe --secondary` 测试它，`localproxy stop` 只停止独立代理。它使用内存配置、只读源目录、两个 Go 调度线程及 64 MiB 内存软目标。没有第二个常驻管理进程。退出面板不等于停服。

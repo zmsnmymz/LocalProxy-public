@@ -13,9 +13,12 @@ int main(int argc, char **argv) {
     QFile mock(dir.filePath("localproxy.py"));
     if (!mock.open(QIODevice::WriteOnly)) return 1;
     mock.write(R"py(
-import sys, json
+import sys, json, os
 assert sys.flags.isolated and sys.dont_write_bytecode
-if sys.argv[1:] == ['dashboard']:
+if sys.argv[1:] == ['dashboard'] and os.path.exists(__file__ + ".restored"):
+    print(json.dumps(dict(controller=False, rules=1, primary=dict(
+        ready=True, guarded=False, stage="restored"), secondary=dict(ready=False))))
+elif sys.argv[1:] == ['dashboard']:
     print(json.dumps(dict(
         controller=True, rules=239, connections=1, upload=7, download=12,
         primary=dict(ready=True,guarded=True,stage="active",chat=True,api=False),
@@ -81,6 +84,8 @@ else:
         for(auto *b:w.findChildren<QPushButton *>()) if(b->text()==name) return b;
         return nullptr;
     };
+    assert(!findButton("重新启用分流…")->isEnabled());
+    assert(findButton("恢复 10809…")->isEnabled());
     auto *gamePage=findButton("进程与 UU");
     assert(gamePage); gamePage->click();
     wait([&]{return has("路由已就绪") && pages->isEnabled();});
@@ -94,8 +99,12 @@ else:
     wait([&]{return gameLog->toPlainText()=="自检已完成";});
     findButton("联网测 Steam")->click();
     wait([&]{return gameLog->toPlainText()=="未确认 UU 路由";});
+    QFile restored(mock.fileName()+".restored");
+    assert(restored.open(QIODevice::WriteOnly)); restored.close();
     findButton("工具与恢复")->click();
-    wait([&]{return w.findChildren<QProcess *>().isEmpty();});
+    wait([&]{return has("已回滚") && w.findChildren<QProcess *>().isEmpty();});
     assert(pages->currentIndex()==4);
+    assert(findButton("重新启用分流…")->isEnabled());
+    assert(!findButton("恢复 10809…")->isEnabled());
     w.close();
 }

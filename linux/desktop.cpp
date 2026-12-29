@@ -131,7 +131,7 @@ class Window : public QWidget {
     QTableWidget *hits=nullptr, *nodes=nullptr;
     QLineEdit *domain=new QLineEdit, *process=new QLineEdit;
     QPlainTextEdit *answer=new QPlainTextEdit, *history=new QPlainTextEdit;
-    QPushButton *start=nullptr, *stop=nullptr, *testAll=nullptr, *recover=nullptr;
+    QPushButton *start=nullptr, *stop=nullptr, *testAll=nullptr, *recover=nullptr, *resumeButton=nullptr;
     struct Selector { QComboBox *options; QLabel *active; QPushButton *apply; QString current; };
     QMap<QString,Selector> groups;
     QElapsedTimer sample;
@@ -400,13 +400,20 @@ class Window : public QWidget {
         independent->addWidget(label("主入口已分流时无需另开。关闭面板不会停止已启动的入口。","muted",true));
         auto *rescue=card(v);
         auto *action=row(rescue);
-        action->addWidget(label("紧急恢复","section")); action->addStretch();
+        action->addWidget(label("主入口恢复","section")); action->addStretch();
+        resumeButton=button("重新启用分流…",[this]{
+            if (confirm("重新启用分流","将先在临时端口检查上次验收的规则和网络。检查通过后切换 10809，失败时保留回滚保护。","重新启用"))
+                run({"resume"},"重新启用分流",history);
+        },"primary");
+        resumeButton->setEnabled(false);
+        action->addWidget(resumeButton);
         recover=button("恢复 10809…",[this]{
             if (confirm("恢复主入口","将 10809 恢复到本次切换前的配置？使用主入口的应用可能需要重新连接。独立入口不受影响。","确认恢复"))
                 run({"rollback"},"恢复主入口",history);
         },"danger");
+        recover->setEnabled(false);
         action->addWidget(recover);
-        rescue->addWidget(label("还原切换前的配置并重启主入口，连接将短暂中断。","muted",true));
+        rescue->addWidget(label("恢复原配置会短暂断开连接。回滚后先停止独立入口，网络稳定后可重新启用分流。","muted",true));
         auto *results=card(v,"操作结果");
         history->setReadOnly(true); history->setMinimumHeight(58);
         history->setPlaceholderText("检查、导出或恢复的结果会显示在这里。");
@@ -419,7 +426,7 @@ class Window : public QWidget {
         auto stage=p["stage"].toString();
         const bool ok=p["ready"].toBool(), guarded=p["guarded"].toBool(), aux=s["ready"].toBool();
         control=data["controller"].toBool();
-        mainState->setText(p.isEmpty()?"状态未知":!ok?"未就绪":stage=="restored"?"已恢复":stage=="active"?"分流已启用":"已就绪");
+        mainState->setText(p.isEmpty()?"状态未知":!ok?"未就绪":stage=="restored"?"已回滚":stage=="active"?"分流已启用":"已就绪");
         memory->setText(p["memory_mib"].isDouble()?QString("内存  %1 MiB").arg(p["memory_mib"].toDouble(),0,'f',1):"内存  —");
         guardState->setText(!p["guarded"].isBool()?"状态未知":guarded?"保护中":"未启用");
         const bool verified = p["chat"].isBool() && p["api"].isBool();
@@ -436,6 +443,8 @@ class Window : public QWidget {
         auxState->setText(!s["ready"].isBool()?"状态未知":aux?"已就绪":"未运行");
         auxDetail->setText(aux?"独立运行":"可在工具页启动");
         stop->setEnabled(aux);
+        recover->setEnabled(stage=="active");
+        resumeButton->setEnabled(ok && stage=="restored" && s["ready"].isBool() && !aux);
         start->setEnabled(s["ready"].isBool() && !aux);
         testAll->setEnabled(control);
         rules->setText(data["rules"].isDouble()?QString("%1 条规则").arg(data["rules"].toInt()):"");
@@ -512,7 +521,7 @@ class Window : public QWidget {
         auto *job=new QProcess(this);
         job->setStandardErrorFile(QProcess::nullDevice());
         job->setStandardInputFile(QProcess::nullDevice());
-        bool diagnostic=args.value(0)=="uu" || args.value(0)=="process";
+        bool diagnostic=args.value(0)=="uu" || args.value(0)=="process" || args.value(0)=="resume";
         auto finish=[job,callback,diagnostic](bool success) {
             if (job->property("done").toBool()) return;
             job->setProperty("done",true);
@@ -548,7 +557,7 @@ class Window : public QWidget {
         pages->setEnabled(false);
         notice->setText("正在"+action+"…");
         if (result) result->setPlainText(notice->text());
-        invoke(args,95000,[this,action,result](bool ok,const QByteArray &output) {
+        invoke(args,args.value(0)=="resume"?135000:95000,[this,action,result](bool ok,const QByteArray &output) {
             busy=false;
             pages->setEnabled(true);
             QString msg=action+(ok?"完成":"失败，请检查状态后重试。");

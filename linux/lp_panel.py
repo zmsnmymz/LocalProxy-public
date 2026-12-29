@@ -19,6 +19,7 @@ _ACTIONS = {
     "existing": "导出原版兼容 PAC（10809）",
     "pac": "导出独立代理 PAC（17890）",
     "help": "如何让应用使用这个代理",
+    "resume": "回滚后重新启用分流…",
     "rollback": "恢复 10809 本次切换前的配置…",
 }
 _GUIDE = """如果 10809 已分流，沿用原代理即可，无需再启动 17890。
@@ -50,7 +51,7 @@ def _invoke(command: list[str], *args: str) -> tuple[bool, str]:
     try:
         result = subprocess.run(
             [*command, *args], stdin=subprocess.DEVNULL, capture_output=True,
-            encoding="utf-8", errors="replace", timeout=90,
+            encoding="utf-8", errors="replace", timeout=135 if args == ("resume",) else 90,
         )
     except subprocess.TimeoutExpired:
         return False, "操作超时，请刷新状态后再试。"
@@ -85,7 +86,8 @@ def panel(command: list[str]) -> int:
             lines = status.splitlines() if ok else ["状态未知，请查看状态详情"]
             guarded = "10809" in lines[0]
             headline = "\n".join(lines[:2]) if guarded else lines[0]
-            actions = {key: label for key, label in _ACTIONS.items() if guarded or key != "rollback"}
+            actions = {key: label for key, label in _ACTIONS.items()
+                       if (guarded or key != "rollback") and (key != "resume" or "已回滚" in lines[0])}
             entries = [item for pair in actions.items() for item in pair]
             action = _dialog(
                 "--ok-label", "打开", "--cancel-label", "关闭", "--menu",
@@ -113,6 +115,11 @@ def panel(command: list[str]) -> int:
             if action == "stop" and _dialog(
                 "--yes-label", "停止", "--no-label", "取消", "--warningyesno",
                 "停止 127.0.0.1:17890 的独立代理？\n使用该入口的应用将断开连接。",
+            ) is None:
+                continue
+            if action == "resume" and _dialog(
+                "--yes-label", "重新启用", "--no-label", "取消", "--warningyesno",
+                "确认重新启用上次验收的分流？将先测试临时入口和网络，再切换 10809。",
             ) is None:
                 continue
             if action == "rollback" and _dialog(

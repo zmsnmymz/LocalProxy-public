@@ -32,7 +32,7 @@ class PanelTests(unittest.TestCase):
                 raise reply
             return subprocess.CompletedProcess(argv, int(reply is None), reply or "", "")
         self.assertEqual(argv[:3], self.command)
-        self.assertEqual(kwargs["timeout"], 90)
+        self.assertEqual(kwargs["timeout"], 135 if argv[3:] == ["resume"] else 90)
         key = tuple(argv[3:])
         self.cli.append(key)
         reply = self.responses.get(key, (0, "独立代理已停止", ""))
@@ -72,6 +72,12 @@ class PanelTests(unittest.TestCase):
             ("status",), ("status",), ("explain", "chatgpt.com"), ("status",),
         ])
         self.assertEqual(lp_panel._host("[::1]"), "::1")
+
+    def test_confirm_resume_only_after_rollback(self):
+        self.responses[("status",)] = (0, "10809 已回滚到原配置，代理已就绪", "")
+        self.assertEqual(self.show("resume", None, "resume", "", "", None), 0)
+        self.assertEqual([x for x in self.cli if x != ("status",)], [("resume",)])
+        self.assertEqual(sum("--warningyesno" in a for a in self.ui), 2)
 
     def test_on_demand_uu_actions(self):
         self.assertEqual(self.show("identity", "", "uu", "", "uu-probe", "", "uu-steam", "", None), 0)
