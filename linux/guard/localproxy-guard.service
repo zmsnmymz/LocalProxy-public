@@ -1,0 +1,10 @@
+[Unit]
+Description=LocalProxy connection check and offline rollback
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B %h/.local/share/localproxy-linux/guard/guard.py tick
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+TimeoutStartSec=150

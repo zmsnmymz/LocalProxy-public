@@ -1,0 +1,1 @@
+{"checks":[{"name":"Linux 离线回归","argv":["{python}","-B","-m","unittest","discover","-s","linux/tests","-p","test_*.py","-v"],"timeout":90},{"name":"命令行自检","argv":["{python}","-B","linux/localproxy.py","selftest"],"timeout":30}]}
