@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IB
-"""LocalProxy Linux. The normal CLI is short lived. Only start creates a service."""
+"""LocalProxy Linux. Management commands exit after each operation."""
 import argparse
 import json
 import os
@@ -11,7 +11,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lp_native as native
 import lp_control as control
-from lp_process import process_explain, process_report
+from lp_process import launch_route, process_explain, process_report
 from lp_policy import build_rules, explain, render_pac
 
 
@@ -136,11 +136,15 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     for key, hint in (("panel", "打开 KDE 管理面板"), ("check", "离线验证源配置和内核"),
                       ("stop", "停止独立代理"),
-                      ("process", "查看下载器和游戏的识别范围"),
                       ("dashboard", "本机状态、节点、流量与规则命中摘要"),
                       ("rollback", "将 10809 恢复到本次切换前的配置"),
                       ("selftest", "离线检查策略"), ("mcp", "运行只读 stdio MCP")):
         sub.add_parser(key, help=hint)
+    uu = sub.add_parser("uu", help="查看 UU 网络、联网验证或打开 UU 版 Steam")
+    uu.add_argument("operation", choices=("status", "probe", "steam"), default="status", nargs="?")
+    uu.add_argument("--json", action="store_true", help="仅输出汇总，不含网络地址和进程路径")
+    sub.add_parser("process", help="查看进程范围或离线实测").add_argument(
+        "--test", action="store_true", help="启动临时内核，用本机回环连接验证进程规则")
     sub.add_parser("start", help="启动独立代理").add_argument("--game-socks", type=int,
         help="仅独立入口，未分类 TCP 通过可信本机 SOCKS5 端口")
     sub.add_parser("status", help="显示状态").add_argument("--json", action="store_true")
@@ -155,7 +159,7 @@ def main():
     explain_cmd.add_argument("host")
     explain_cmd.add_argument("--process", help="可选的可执行文件名")
     run = sub.add_parser("run", help="仅为一个应用指定分流入口")
-    run.add_argument("--route", choices=("main","download","game","secondary"), default="main")
+    run.add_argument("--route", choices=("main","auto","download","game","secondary","uu"), default="main")
     run.add_argument("argv", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     match args.action:
@@ -183,12 +187,32 @@ def main():
         case "select":
             control.select(args.group, args.node)
             print(args.group, "已选择", "自动" if args.node == "auto" else args.node)
+        case "uu":
+            import lp_uu
+            if args.operation == "steam":
+                msg = lp_uu.steam()
+                print(json.dumps({"message": msg}, ensure_ascii=False) if args.json else msg)
+            elif args.operation == "probe":
+                data = lp_uu.probe()
+                msg = (f'Steam 商店 HTTPS 返回 {data["http"]}。' +
+                       ("Steam 子沙箱使用了 UU 源地址，网卡有收发。" if data["via_uu"]
+                        else "本次未确认流量经过 UU，请检查加速目标。"))
+                print(json.dumps(data) if args.json else msg)
+                return 0 if data["via_uu"] and 200 <= data["http"] < 400 else 1
+            else:
+                state = lp_uu.status()
+                print(json.dumps(state) if args.json else lp_uu.describe(state))
         case "process":
+            if args.test:
+                import lp_identity
+                rows = lp_identity.check()
+                print(lp_identity.describe(rows))
+                return 0 if all(row["ok"] for row in rows) else 1
             report = process_report()
             print("下载组    " + "、".join(report["downloaders"]))
             print("游戏直连    " + "、".join(report["games"]))
             print("精确进程匹配仅在域名与私网规则未命中后生效。Wine、Proton 或内核可能无法识别。")
-            print("已检测到 UU 工具线索。" if report["uu_hint"] else "未在 PATH 发现 UU 工具。")
+            print("使用 localproxy process --test 离线实测，使用 localproxy uu 查看 UU 接管情况。")
             print(report["note"])
         case "rollback":
             if not GUARD.is_file():
@@ -212,7 +236,11 @@ def main():
             cmd = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
             if not cmd:
                 parser.error("请提供要运行的命令")
-            port = control.run_port(args.route)
+            if args.route == "uu":
+                import lp_uu
+                lp_uu.run(cmd)
+                return 1
+            port = control.run_port(launch_route(cmd) if args.route == "auto" else args.route)
             os.execvpe(cmd[0], cmd, app_env(port))
         case "panel":
             gui = native.ENTRY.with_name("localproxy-gui")
@@ -232,7 +260,11 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (native.Failure, control.guard.Failure) as error:
-        print(error, file=sys.stderr)
+        target = sys.stdout if sys.argv[1:2] in (["uu"], ["process"]) else sys.stderr
+        if sys.argv[1:2] == ["uu"] and "--json" in sys.argv:
+            print(json.dumps({"error": str(error)}, ensure_ascii=False), file=target)
+        else:
+            print(error, file=target)
         sys.exit(1)
     except (ValueError, TypeError, UnicodeError):
         print("输入或规则格式无效，请检查域名、地址及本地策略。", file=sys.stderr)

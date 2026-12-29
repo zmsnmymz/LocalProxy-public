@@ -19,7 +19,7 @@ MENU = HOME / ".local/share/applications/localproxy-linux.desktop"
 FILES = ["fixtures/policy.json", "src/Core/pac-address.js", "src/Core/static-pac.js",
          *["linux/" + f for f in ("localproxy.py", "lp_native.py", "lp_panel.py", "lp_policy.py",
                                   "lp_mcp.py", "localproxy.svg", "README.md", "install.py",
-                                  "lp_process.py", "lp_control.py", "managed.py", "desktop.cpp",
+                                  "lp_process.py", "lp_identity.py", "lp_uu.py", "lp_control.py", "managed.py", "desktop.cpp",
                                   "PROCESS.md", "guard/guard.py", "guard/upgrade.py",
                                   "guard/prepare.py", "guard/localproxy-guard.service",
                                   "guard/localproxy-guard.timer")]]

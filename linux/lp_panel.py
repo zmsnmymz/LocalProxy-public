@@ -9,8 +9,12 @@ _ACTIONS = {
     "status": "刷新并查看状态详情",
     "explain": "查询域名或 IP 的分流规则（离线）",
     "check": "检查配置与规则",
+    "identity": "本机进程分流自检（离线）",
+    "uu": "查看 UU 接管情况",
+    "uu-probe": "验证 Steam 和 UU 网卡（联网）",
+    "uu-steam": "启动 UU 版 Steam",
     "start": "启动独立代理（17890）",
-    "probe": "测试 17890 的 AI 连通性（联网）",
+    "probe": "测试 10809 的 AI 连通性（联网）",
     "stop": "停止独立代理（17890）",
     "existing": "导出原版兼容 PAC（10809）",
     "pac": "导出独立代理 PAC（17890）",
@@ -95,7 +99,8 @@ def panel(command: list[str]) -> int:
             if action == "help":
                 _dialog("--msgbox", _GUIDE)
                 continue
-            args = ["pac", "--existing"] if action == "existing" else [action]
+            args = {"existing": ["pac", "--existing"], "identity": ["process", "--test"],
+                    "uu-probe": ["uu", "probe"], "uu-steam": ["uu", "steam"]}.get(action, [action])
             if action == "explain":
                 value = _dialog("--inputbox", "输入域名或 IP，无需协议、端口或路径。", "chatgpt.com")
                 if value is None:

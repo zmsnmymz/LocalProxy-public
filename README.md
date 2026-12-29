@@ -1,6 +1,6 @@
 # LocalProxy
 
-**Linux 1.1**　[安装、分流与恢复](linux/README.md) · [游戏与下载器](linux/PROCESS.md) · Qt 6 桌面、命令行和只读 MCP。Windows 版本与启动方式保持不变。
+**Linux 1.2**　[安装、分流与恢复](linux/README.md) · [进程实测与 UU 游戏加速](linux/PROCESS.md) · Qt 6 桌面、命令行和只读 MCP。Windows 版本与启动方式保持不变。
 
 **宿主补丁 1.0.1**　[启动中断后的恢复](scripts/Recovery101.md) · 桌面和 CLI 仍为 1.0.0。
 

@@ -15,7 +15,7 @@ from urllib.parse import quote, urlencode
 import lp_native as native
 from lp_native import Failure
 from lp_policy import build_rules
-from lp_process import DOWNLOAD_PORT, GAME_PORT, process_report
+from lp_process import DOWNLOAD_PORT, GAME_PORT, GAMES, DOWNLOADERS
 sys.path.insert(0, str(Path(__file__).resolve().parent / "guard"))
 import guard
 
@@ -133,22 +133,23 @@ def clean_stats(raw):
     # Never send destinations, source addresses, node labels or credentials
     # to the application, the MCP client or diagnostic logs.
     counts = Counter()
-    report = process_report()
-    games, downloads = set(report["games"]), set(report["downloaders"])
     for row in raw.get("connections") or []:
         target = next((k for k in row.get("chains", []) if k in (*GROUPS, "DIRECT", "LP-GAME")), "其他")
-        process = str((row.get("metadata") or {}).get("process", "")).lower()
+        meta = row.get("metadata") or {}
+        process = str(meta.get("process") or Path(str(meta.get("processPath", ""))).name).lower()
+        kind = row.get("rule", "")
         if process in ("steam", "steam.exe", "steamwebhelper", "steamwebhelper.exe"):
             category = "Steam"
-        elif process in games:
+        elif process in GAMES:
             category = "游戏"
-        elif process in downloads:
+        elif process in DOWNLOADERS:
             category = "下载器"
         elif process in ("chromium", "firefox", "msedge", "chrome"):
             category = "浏览器"
+        elif not process and kind in ("Domain", "DomainSuffix", "DomainRegex", "IPCIDR", "IPCIDR6", "InName"):
+            category = "无需查进程"
         else:
             category = "其他" if process else "未识别"
-        kind = row.get("rule", "")
         if kind not in ("Domain", "DomainSuffix", "DomainRegex", "IPCIDR", "Process", "ProcessName",
                         "Match", "InName", "IPCIDR6", "AND", "OR", "Network"):
             kind = "Other"

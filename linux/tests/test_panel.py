@@ -73,6 +73,12 @@ class PanelTests(unittest.TestCase):
         ])
         self.assertEqual(lp_panel._host("[::1]"), "::1")
 
+    def test_on_demand_uu_actions(self):
+        self.assertEqual(self.show("identity", "", "uu", "", "uu-probe", "", "uu-steam", "", None), 0)
+        self.assertEqual([x for x in self.cli if x != ("status",)], [
+            ("process", "--test"), ("uu",), ("uu", "probe"), ("uu", "steam"),
+        ])
+
     def test_invalid_host_never_forwarded(self):
         for host in ("", "--help", "test:80", "https://u:p@test", "a; ls", "x" * 255):
             with self.subTest(host=host):

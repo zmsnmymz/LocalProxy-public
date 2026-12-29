@@ -1,4 +1,4 @@
-# LocalProxy Linux 1.1
+# LocalProxy Linux 1.2
 
 桌面、命令行和只读 MCP 共用一个服务状态。Linux 端沿用仓库的分流表、PAC 脚本和已配置的 Mihomo。管理窗口用 Qt 6，关闭后不留托盘进程。启动窗口不会启动第二个代理。
 
@@ -13,11 +13,12 @@
 | 127.0.0.1:17892 | 游戏专用。已有规则未命中的流量直连。 |
 | 127.0.0.1:17890 | 可选的独立测试代理，默认关闭。 |
 
-后三个入口中，17891 和 17892 共用主进程，不增加内核。17890 仅在启动独立模式后运行。回环代理无密码，本机其他进程也可能使用。没有开放局域网、TUN 或 DNS 劫持。不会接管忽略代理的游戏 UDP。
+后三个入口中，17891 和 17892 共用主进程，不增加内核。17890 仅在启动独立模式后运行。回环代理无密码，本机其他进程也可能使用。没有开放局域网、TUN 或 DNS 劫持。这几个代理入口无法接管忽略代理的游戏 UDP。UU 游戏模式单独使用现有的隔离网络。
 
 - **节点与线路** 只显示编号、协议、IP 版本、最近的延迟和可用性。测速访问 ChatGPT 的公开 robots.txt，结果为延迟，不能代表下载带宽。选择节点前先预检。网页和 AI 切换后会额外用真实请求验证，失败时尝试恢复旧选择。手动选择影响当前会话，返回“自动选择”恢复自动选线。节点与凭据仍由源配置提供。
 - **概览** 展示当前连接的规则类型、应用类别和去向，按组计数，不保留浏览历史。流量为内核累计，包含专用入口。智能助手六个域名后缀始终优先且不允许回退直连。Steam 商店、社区走网页组，特定国内下载入口直连。未使用 GeoIP 库，未列出的国内 IP 无法靠地域自动识别。
 - **分流查询** 用裸域名和可选程序名预测普通入口的 TCP 路由，不证明某个进程已被系统识别。Wine、Proton 和系统权限都可能影响进程名。需要确定行为时优先使用专用入口。详见 [进程规则](PROCESS.md)。
+- **进程与 UU** 可离线实测进程识别，或检查真实游戏连接。UU 电脑版开启路由模式后，可在这里启动 UU 版 Steam。先退出普通 Steam，切换加速目标后要等新连接建立。详见 [接入与验收](PROCESS.md)。
 - **工具与恢复** 可以检查本机配置、通过主入口测试 OpenAI HTTPS 或恢复旧配置。探测只核对未登录时的 HTTP 401，不发送登录令牌。面板最小化时暂停轮询。
 
 ## 命令行
@@ -30,11 +31,16 @@ localproxy probe
 localproxy speed all
 localproxy select LP-WEB auto
 localproxy explain example.org --process aria2c
-localproxy process
+localproxy process --test
+localproxy uu status
 localproxy run --route download -- curl -I https://example.org
 ```
 
-`run` 只指定子进程的代理环境变量。可选 main、download、game、secondary，默认为 main。`localproxy mcp` 提供标准输入输出的只读 status 和 explain_route(domain)，不登记到其他应用，不允许通过 MCP 写配置或切换节点。管理接口使用当前用户私有目录下的 Unix 套接字，调用时核验对端 PID 和 UID，不开网络控制端口。同一用户运行的软件仍可能访问该接口。
+`run` 默认使用 main，也可选 auto、download、game、secondary，仅为子进程设置代理变量。选择 uu 时会把原生游戏放进已确认的 UU 网络。`localproxy mcp` 提供标准输入输出的只读 status 和 explain_route(domain)，不登记到其他应用，不允许通过 MCP 写配置或切换节点。管理接口使用当前用户私有目录下的 Unix 套接字，调用时核验对端 PID 和 UID，不开网络控制端口。同一用户运行的软件仍可能访问该接口。
+
+## 浏览器没有走代理时
+
+先确认 `localproxy status` 显示 10809 可用，再核对浏览器是否真正使用它。支持 Cobalt 启动参数的 Edge Flatpak 可以在 `~/.var/app/com.microsoft.Edge/config/edge-flags.conf` 中单独加入一行 `--proxy-server=http://127.0.0.1:10809`，完全退出 Edge 再启动。保留其他启动参数，已有代理参数时先检查冲突。恢复时只移除本行并重启浏览器。安装程序不会替你修改浏览器或桌面代理。
 
 ## 自动恢复
 

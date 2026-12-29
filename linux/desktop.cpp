@@ -307,6 +307,77 @@ class Window : public QWidget {
         return dialog.clickedButton()==ok;
     }
 
+    QLabel *uuState=label("待检查","strong"), *uuNote=label("","muted",true);
+    QTableWidget *uuTable=nullptr;
+    QPlainTextEdit *gameLog=new QPlainTextEdit;
+    QPushButton *uuStart=nullptr, *uuProbe=nullptr;
+    void checkUU() {
+        if (busy || pages->currentIndex()!=3) return;
+        busy=true; ++revision;
+        pages->setEnabled(false);
+        uuState->setText("正在检查…");
+        invoke({"uu","status","--json"},12000,[this](bool ok,const QByteArray &output) {
+            busy=false;
+            pages->setEnabled(true);
+            Object data=QJsonDocument::fromJson(output).object();
+            bool known=ok && data.contains("ready"), ready=known && data["ready"].toBool();
+            bool outside=false, open=false;
+            uuTable->setRowCount(3);
+            const QStringList titles{"Steam 客户端","Steam 网页进程","已知游戏"};
+            const QStringList keys{"client","web","game"};
+            for(int i=0;i<3;++i) {
+                Object r=data[keys[i]].toObject();
+                int total=r["total"].toInt(), inside=r["inside"].toInt();
+                int sockets=r["connected"].toInt(), hits=r["confirmed"].toInt();
+                if(i<2) { outside |= total>inside; open |= total>0; }
+                auto fraction=[](int a,int b){return QString("%1 / %2").arg(a).arg(b);};
+                QString status=!known?"未知":!total?"未检测到":!ready?"路由未就绪":
+                    total>inside?"有进程在外部":!r["confirmed"].isDouble()?"连接未知":
+                    hits?"已确认走 UU":r["changed"].toInt()?"等待重连":sockets?"未命中 UU":"暂无外部连接";
+                put(uuTable,i,{titles[i],total?fraction(inside,total):"—",
+                               sockets?fraction(hits,sockets):"—",status});
+            }
+            uuState->setText(!known?"检查失败":ready?"路由已就绪":data["installed"].toBool()?"等待加速":"未检测到 UU");
+            uuNote->setText(!ready?"请在 UU 电脑版选择游戏并启用路由模式，再从这里启动 Steam。":
+                outside?"普通网络仍有 Steam 进程。请先在 Steam 菜单中退出，再从这里启动。":
+                "连接数按源地址和当前路由核对。请在 UU 选择对应游戏，切换目标后重新检查。");
+            uuStart->setEnabled(ready && !open);
+            uuProbe->setEnabled(ready);
+            stamp->setText("检查于 "+QTime::currentTime().toString("HH:mm:ss"));
+            notice->setText("按需检查，不在后台扫描游戏");
+        });
+    }
+
+    void games() {
+        auto *v=page();
+        auto *box=card(v);
+        auto *header=row(box);
+        header->addWidget(label("UU 加速","section")); header->addWidget(uuState);
+        header->addStretch();
+        header->addWidget(button("检查接管",[this]{checkUU();}));
+        uuStart=button("启动 UU 版 Steam",[this]{run({"uu","steam"},"启动 Steam",gameLog);},"primary");
+        uuStart->setEnabled(false);
+        header->addWidget(uuStart);
+        uuTable=table(box,{"应用","网络内 / 总进程","经 UU / 总连接","当前状态"});
+        uuTable->setFixedHeight(132);
+        box->addWidget(uuNote);
+        auto *verify=card(v);
+        auto *actions=row(verify);
+        actions->addWidget(label("进程分流","section")); actions->addStretch();
+        actions->addWidget(button("查看名单",[this]{run({"process"},"读取进程名单",gameLog);}));
+        actions->addWidget(button("离线实测",[this]{run({"process","--test"},"进程实测",gameLog);}));
+        uuProbe=button("联网测 Steam",[this]{run({"uu","probe"},"验证 Steam 商店",gameLog);});
+        uuProbe->setEnabled(false); actions->addWidget(uuProbe);
+        verify->addWidget(label("离线实测只使用回环端口。联网测试只访问 Steam 商店，不代表游戏对局延迟。","muted",true));
+        auto *results=card(v,"检查结果");
+        gameLog->setReadOnly(true);
+        gameLog->setMinimumHeight(120);
+        gameLog->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Ignored);
+        gameLog->setPlaceholderText("选择上方的实测项目。检查不会关闭正在运行的游戏或 Steam。");
+        results->addWidget(gameLog,1);
+        v->setStretch(2,1);
+    }
+
     void tools() {
         auto *v=page();
         auto *main=card(v,"检查与导出");
@@ -441,11 +512,12 @@ class Window : public QWidget {
         auto *job=new QProcess(this);
         job->setStandardErrorFile(QProcess::nullDevice());
         job->setStandardInputFile(QProcess::nullDevice());
-        auto finish=[job,callback](bool success) {
+        bool diagnostic=args.value(0)=="uu" || args.value(0)=="process";
+        auto finish=[job,callback,diagnostic](bool success) {
             if (job->property("done").toBool()) return;
             job->setProperty("done",true);
             job->deleteLater();
-            callback(success, success?job->readAllStandardOutput():QByteArray{});
+            callback(success, (success||diagnostic)?job->readAllStandardOutput():QByteArray{});
         };
         connect(job,&QProcess::finished,this,[finish](int code,QProcess::ExitStatus state) {
             finish(code==0 && state==QProcess::NormalExit);
@@ -458,7 +530,7 @@ class Window : public QWidget {
     }
 
     void refresh() {
-        if (!isVisible() || isMinimized() || fetching || busy) return;
+        if (!isVisible() || isMinimized() || fetching || busy || pages->currentIndex()==3) return;
         fetching=true;
         int seq=revision;
         invoke({"dashboard"},14000,[this,seq](bool ok,const QByteArray &output) {
@@ -484,7 +556,8 @@ class Window : public QWidget {
             if(result) result->setPlainText(value.isEmpty()?msg:value);
             if (!result && action.endsWith("测速") && !value.isEmpty()) msg=value.left(120).replace('\n',' ');
             notice->setText(msg);
-            refresh();
+            if (result==gameLog && action=="启动 Steam") checkUU();
+            else refresh();
         });
     }
 
@@ -544,7 +617,7 @@ public:
         auto *logo=label(""); logo->setPixmap(icon.pixmap(33,33)); header->addWidget(logo);
         header->addWidget(label("LocalProxy","brand")); header->addStretch();
         auto *nav=new QButtonGroup(this);
-        for (const QString name:{"概览","节点与线路","分流查询","工具与恢复"}) {
+        for (const QString name:{"概览","节点与线路","分流查询","进程与 UU","工具与恢复"}) {
             auto *b=button(name,[]{ },"nav");
             b->setCheckable(true);
             header->addWidget(b); nav->addButton(b,nav->buttons().size());
@@ -552,12 +625,17 @@ public:
         nav->button(0)->setChecked(true);
         connect(nav,&QButtonGroup::idClicked,pages,&QStackedWidget::setCurrentIndex);
         layout->addWidget(pages,1);
-        overview(); routes(); policy(); tools();
+        overview(); routes(); policy(); games(); tools();
+        connect(pages,&QStackedWidget::currentChanged,this,[this,nav](int i){
+            if(auto *b=nav->button(i)) b->setChecked(true);
+            if(i==3) checkUU();
+            else {notice->setText("仅统计使用主入口的连接"); refresh();}
+        });
         auto *bottom=new QHBoxLayout;
         bottom->setContentsMargins(24,0,22,11); bottom->setSpacing(12);
         notice->setText("仅统计使用主入口的连接");
         bottom->addWidget(notice,1); bottom->addWidget(stamp);
-        bottom->addWidget(button("刷新",[this]{refresh();}));
+        bottom->addWidget(button("刷新",[this]{if(pages->currentIndex()==3) checkUU(); else refresh();}));
         layout->addLayout(bottom);
         theme();
         auto available=screen()->availableGeometry().size();

@@ -25,6 +25,16 @@ if sys.argv[1:] == ['dashboard']:
         hits=[dict(rule='InName',process='Steam',target='LP-DOWNLOAD',count=1)])))
 elif sys.argv[1:] == ['explain','example.org','--process','steam']:
     print('进程查询完成')
+elif sys.argv[1:] == ['uu','status','--json']:
+    print(json.dumps(dict(installed=True, ready=True,
+        client=dict(total=2, inside=2, connected=4, confirmed=2),
+        web=dict(total=7, inside=7, connected=0, confirmed=0),
+        game=dict(total=2, inside=2, connected=3, confirmed=1))))
+elif sys.argv[1:] == ['process','--test']:
+    print('自检已完成')
+elif sys.argv[1:] == ['uu','probe']:
+    print('未确认 UU 路由')
+    sys.exit(1)
 else:
     raise AssertionError(sys.argv[1:])
 )py");
@@ -33,7 +43,7 @@ else:
     Window w(mock.fileName());
     w.show();
     auto *pages=w.findChild<QStackedWidget *>();
-    assert(pages && pages->count()==4);
+    assert(pages && pages->count()==5);
     auto wait=[&](auto condition) {
         QElapsedTimer timer;
         timer.start();
@@ -67,5 +77,25 @@ else:
     fields[0]->returnPressed();
     assert(result->toPlainText().startsWith("请填写"));
     wait([&]{return w.findChildren<QProcess *>().isEmpty();});
+    auto findButton=[&](QString name) -> QPushButton * {
+        for(auto *b:w.findChildren<QPushButton *>()) if(b->text()==name) return b;
+        return nullptr;
+    };
+    auto *gamePage=findButton("进程与 UU");
+    assert(gamePage); gamePage->click();
+    wait([&]{return has("路由已就绪") && pages->isEnabled();});
+    assert(gamePage->isChecked() && pages->currentIndex()==3);
+    auto *uu=pages->widget(3)->findChild<QTableWidget *>();
+    assert(uu && uu->rowCount()==3 && uu->item(2,1)->text()=="2 / 2");
+    assert(uu->item(2,2)->text()=="1 / 3" && uu->item(2,3)->text()=="已确认走 UU");
+    assert(!findButton("启动 UU 版 Steam")->isEnabled());
+    auto *gameLog=pages->widget(3)->findChild<QPlainTextEdit *>();
+    findButton("离线实测")->click();
+    wait([&]{return gameLog->toPlainText()=="自检已完成";});
+    findButton("联网测 Steam")->click();
+    wait([&]{return gameLog->toPlainText()=="未确认 UU 路由";});
+    findButton("工具与恢复")->click();
+    wait([&]{return w.findChildren<QProcess *>().isEmpty();});
+    assert(pages->currentIndex()==4);
     w.close();
 }

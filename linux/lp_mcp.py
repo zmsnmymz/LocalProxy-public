@@ -107,7 +107,7 @@ def serve(status: Callable[[], dict], explain: Callable[[str], dict]) -> int:
             return rid, {"result": {
                 "protocolVersion": version if version in _PROTOCOLS else _PROTOCOLS[0],
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "localproxy-linux-mcp", "version": "1.1.0-linux"},
+                "serverInfo": {"name": "localproxy-linux-mcp", "version": "1.2.0-linux"},
             }}
         if not ready and method in ("tools/list", "tools/call"):
             return rid, _error(-32600, "Invalid session state")

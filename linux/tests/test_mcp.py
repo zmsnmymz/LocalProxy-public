@@ -42,6 +42,7 @@ class McpTests(unittest.TestCase):
         call = rpc("tools/call", "r", name="explain_route", arguments={"domain": "example.org"})
         init, tools, status, route = self.session(INIT + READY + rpc("tools/list", 2) + STATUS + call)
         self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(init["result"]["serverInfo"]["version"], "1.2.0-linux")
         entries = tools["result"]["tools"]
         self.assertEqual([t["name"] for t in entries], ["status", "explain_route"])
         self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in entries))

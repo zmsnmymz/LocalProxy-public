@@ -1,4 +1,5 @@
 """Last-resort routing for local applications already using LocalProxy."""
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 
@@ -6,10 +7,10 @@ from lp_policy import build_rules, explain
 
 # Keep the executables narrow. See src/Runtime/GameHints.cs for game identities.
 # Never infer a game from a shared launcher, interpreter, Wine or Steam.
-_GAMES = ("aces", "aces.exe", "masterduel.exe", "forzahorizon6.exe",
+GAMES = ("aces", "aces.exe", "masterduel.exe", "forzahorizon6.exe",
           "escapefromtarkov.exe", "rainbowsix.exe", "rainbowsix_dx11.exe",
           "kards.exe", "kards-win64-shipping.exe", "limbuscompany.exe")
-_DOWNLOADERS = ("aria2c", "aria2c.exe", "wget", "wget2", "axel", "motrix", "uget-gtk")
+DOWNLOADERS = ("aria2c", "aria2c.exe", "wget", "wget2", "axel", "motrix", "uget-gtk")
 _GAME = "LP-GAME"
 DOWNLOAD_PORT, GAME_PORT = 17891, 17892
 _PORTS = ("port", "mixed-port", "socks-port", "redir-port", "tproxy-port")
@@ -32,9 +33,9 @@ def _check_port(port, config):
 
 
 def _lines(game_port):
-    for name in _DOWNLOADERS:
+    for name in DOWNLOADERS:
         yield name, "LP-DOWNLOAD", f"PROCESS-NAME,{name},LP-DOWNLOAD"
-    for name in _GAMES:
+    for name in GAMES:
         if game_port is not None:
             yield name, _GAME, f"AND,((NETWORK,TCP),(PROCESS-NAME,{name})),{_GAME}"
         yield name, "DIRECT", f"PROCESS-NAME,{name},DIRECT"
@@ -97,7 +98,7 @@ def process_explain(host: str, process: str, *, game_port: int | None = None) ->
     if result["rule"] == "MATCH,LP-WEB":
         for name, target, line in _lines(game_port):
             if process.lower() == name:
-                reason = ("下载器" if name in _DOWNLOADERS else "游戏") + "进程名匹配，仅模拟 TCP"
+                reason = ("下载器" if name in DOWNLOADERS else "游戏") + "进程名匹配，仅模拟 TCP"
                 result.update(target=target, rule=line, reason=reason)
                 break
     return result
@@ -107,9 +108,34 @@ def process_report(*, game_port: int | None = None) -> dict:
     """Report available policy capabilities, never a live process inventory."""
     _check_port(game_port, {})
     return {
-        "mode": "strict", "games": list(_GAMES), "downloaders": list(_DOWNLOADERS),
+        "mode": "strict", "games": list(GAMES), "downloaders": list(DOWNLOADERS),
         "identity": "仅按精确程序名匹配，未验证游戏实例或签名",
         "uu_hint": any(shutil.which(name) for name in ("uuplugin", "uuaccelerator")),
         "uu_takeover": "unverified", "game_socks": game_port is not None,
-        "note": "进程识别失败时保留普通分流。仅检查 PATH 中的 UU 工具线索，未确认加速接管。",
+        "note": "进程识别失败时保留普通分流。可用 localproxy run --route auto -- 程序名 提前选择入口。",
     }
+
+
+def launch_route(argv):
+    """Classify only the executable or a conventional, explicit Wine/Proton target."""
+    if not argv:
+        raise ValueError("缺少启动命令")
+    executable = shutil.which(argv[0])
+    if not executable:
+        return "main"
+    try:
+        name = Path(executable).resolve(strict=True).name.lower()
+    except (OSError, RuntimeError):
+        return "main"
+    target = None
+    if name in ("wine", "wine64", "wine-stable", "wine64-stable") and len(argv) >= 2:
+        target = argv[1]
+    elif name == "proton" and len(argv) >= 3 and argv[1] in ("run", "waitforexitandrun"):
+        target = argv[2]
+    if target and not target.startswith("-") and target.lower().endswith(".exe"):
+        name = PureWindowsPath(target).name.lower()
+    if name in DOWNLOADERS:
+        return "download"
+    if name in GAMES:
+        return "game"
+    return "main"
