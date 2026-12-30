@@ -6,6 +6,8 @@
 
 先看桌面「LocalProxy 分流」的概览，或运行 `localproxy status`。**10809 已启用分流时，沿用现有入口即可。** 新应用可以设置 HTTP 或 SOCKS5 代理。SOCKS 客户端优先选择代理端解析域名。应用必须实际使用代理才会分流。
 
+嘉立创国内站、登录、PCB、ERP、下单助手、立创商城和 EDA 走直连。规则匹配 `jlc.com`、`jlc-erp.com`、`sz-jlc.com`、`szlcsc.com`、`lceda.cn` 及其子域名。国际站 `jlcpcb.com` 和 `lcsc.com` 保持原有选路。可用 `localproxy explain passport.jlc.com` 核对。切换规则后，新连接会使用新线路。
+
 | 本机入口 | 用途 |
 |---|---|
 | 127.0.0.1:10809 | 主代理。按域名、私网、应用身份和默认策略选路。 |

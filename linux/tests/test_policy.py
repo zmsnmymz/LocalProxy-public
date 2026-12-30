@@ -31,6 +31,16 @@ class PolicyTests(unittest.TestCase):
             if line.startswith("IP-"):
                 self.assertTrue(line.endswith(",no-resolve"))
 
+    def test_jlc_domestic_domains_and_suffix_boundaries(self):
+        for suffix in ("jlc.com", "jlc-erp.com", "szlcsc.com", "sz-jlc.com", "lceda.cn"):
+            for host in (suffix, "static." + suffix, "A.B." + suffix.upper() + ".:443"):
+                with self.subTest(host=host):
+                    self.assertEqual(policy.explain(host)["rule"], f"DOMAIN-SUFFIX,{suffix},DIRECT")
+            self.assertEqual(policy.explain(suffix + ".example")["target"], "LP-WEB")
+        for host in ("notjlc.com", "fakejlc-erp.com", "www.jlcpcb.com", "www.lcsc.com",
+                     "passport.jlc.com.example", "www.google.com"):
+            self.assertEqual(policy.explain(host)["target"], "LP-WEB", host)
+
     def test_desktop_routing(self):
         cases = {
             "store.steampowered.com": "LP-WEB", "steamcommunity.com": "LP-WEB",

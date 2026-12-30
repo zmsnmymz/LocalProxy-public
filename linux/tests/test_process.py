@@ -47,6 +47,8 @@ class ProcessTests(unittest.TestCase):
     def test_precedence(self):
         cases = {"sub.openai.com": "LP-AI", "api.chatgpt.com": "LP-AI",
                  "127.0.0.1": "DIRECT", "10.2.3.4": "DIRECT", "[fc00::1]": "DIRECT",
+                 "passport.jlc.com": "DIRECT", "pcb.jlc.com": "DIRECT",
+                 "www.jlc-erp.com": "DIRECT", "static.szlcsc.com": "DIRECT",
                  "nas.lan": "DIRECT", "example.cn": "DIRECT", "store.steampowered.com": "LP-WEB",
                  "files.steam.nsclouds.cn": "DIRECT", "steamcontent.com": "LP-WEB",
                  "downloadcommon.limbuscompanycdn.org": "LP-DOWNLOAD"}

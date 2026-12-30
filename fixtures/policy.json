@@ -1,5 +1,5 @@
 {
-  "schema": 2, "revision": "preview-02",
+  "schema": 2, "revision": "preview-03",
   "rules": [
     {"id":"AI","priority":10,"service":"ChatGPT 与 Codex","exact":false,"domains":["chatgpt.com","openai.com","oaistatic.com","oaiusercontent.com","auth0.com","sora.com"],"desktop":"P","phone":"P","core":"Dedicated"},
     {"id":"STORE","priority":20,"service":"Steam 商店","exact":false,"domains":["store.steampowered.com"],"desktop":"F","phone":"F","core":"General"},
@@ -32,6 +32,7 @@
     {"id":"WEB","priority":280,"service":"网页服务","exact":false,"domains":["office.com","outlook.com","googleapis.com","gstatic.com","office365.com","goog"],"desktop":"F","phone":"F","core":"General"},
     {"id":"DELIVERY","priority":290,"service":"内容分发","exact":false,"domains":["cloudfront.net","akamai.net","akamaized.net","akamaihd.net","amazonaws.com"],"desktop":"D","phone":"D","core":"Direct"},
     {"id":"CN","priority":300,"service":"国内服务","exact":false,"domains":["qq.com","qq.com.cn","gtimg.com","gtimg.cn","qpic.com","qlogo.com","tencent.com","alipay.com","alipay.cn","meituan.com","meituan.net","wechat.com","servicewechat.com","weixinbridge.com","idqqimg.com","qqmail.com","tencent-cloud.com","qcloud.com","myqcloud.com","tencentcloudapi.com","tencentgames.com","alipayobjects.com","alimama.com","taobaocdn.com","myalicdn.com","goofish.com","1688.com","pinduoduo.com","yangkeduo.com","pddpic.com","pintuan.com","suning.com","suning.cn","vip.com","vipsl.com","xiaohongshu.com","xhscdn.com","jdcloud.com","ele.me","ctrip.com","qunar.com","dianping.com","sankuai.com"],"desktop":"D","phone":"D","core":"Direct"},
+    {"id":"JLC","priority":305,"service":"嘉立创与立创商城","exact":false,"domains":["jlc.com","jlc-erp.com","szlcsc.com","sz-jlc.com","lceda.cn"],"desktop":"D","phone":"D","core":"Direct"},
     {"id":"REGION","priority":310,"service":"国内站点","exact":false,"domains":["baidu.com","bdstatic.com","taobao.com","tmall.com","alicdn.com","aliyun.com","taobao.net","jd.com","360buyimg.com","jd.hk","douyin.com","bytedance.com","zhihu.com","zhimg.com","weibo.com","sina.com.cn","weibo.cn","163.com","126.net","netease.com","sohu.com","csdn.net","gitee.com","mi.com","xiaomi.com"],"desktop":"D","phone":"D","core":"Regional"},
     {"id":"SPECIAL","priority":320,"service":"特定网页服务","exact":false,"domains":["special-1.example.org","special-2.example.org","special-3.example.org","special-4.example.org","special-5.example.org"],"desktop":"D","phone":"D","core":"Direct"},
     {"id":"CONTENT","priority":330,"service":"内容商店","exact":false,"domains":["content-1.example.org","content-2.example.org","content-3.example.org","content-4.example.org","content-5.example.org","content-6.example.org","content-7.example.org"],"desktop":"F","phone":"F","core":"General"}

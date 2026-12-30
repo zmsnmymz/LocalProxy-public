@@ -44,11 +44,11 @@ console.log(JSON.stringify(answers));
         path = LINUX.parent / "fixtures/policy.json"
         rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
         domains = sorted({d for rule in rules for d in rule["domains"]})
-        self.assertEqual(len(domains), 208)
+        self.assertEqual(len(domains), 213)
         for client in ("desktop", "phone"):
             cases = [(h.upper() + ".", expected_choice(h, rules, client))
                      for d in domains for h in (d, "child." + d)]
-            self.assertEqual(len(cases), 416)
+            self.assertEqual(len(cases), 426)
             self.check_cases(client, cases)
 
     def test_routed_desktop_and_unchanged_phone(self):
@@ -56,6 +56,10 @@ console.log(JSON.stringify(answers));
         routes = [
             ("api.openai.com", "P", "P"), ("downloadcommon.limbuscompanycdn.org", "P", "D"),
             ("dl.steam.clngaa.com", "D", "F"), ("child.dl.steam.clngaa.com", "P", "F"),
+            ("passport.jlc.com", "D", "D"), ("www.jlc-erp.com", "D", "D"),
+            ("www.szlcsc.com", "D", "D"), ("pro.lceda.cn", "D", "D"),
+            ("download1.sz-jlc.com", "D", "D"), ("fakejlc.com", "P", "F"),
+            ("jlc.com.example", "P", "F"), ("www.jlcpcb.com", "P", "F"),
             ("auth.gaijinent.com", "D", "F"), ("unknown.example", "P", "F"),
             ("unknown.cn", "D", "F"), ("8.8.8.8", "P", "F"), ("[2001:db8::1]", "P", "F"),
             ("[::1]", "D", "D"), ("printer", "D", "D"), ("pc.lan", "D", "D"),
